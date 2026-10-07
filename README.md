@@ -12,14 +12,17 @@ An automated Python agent designed to search, strictly filter, format, and dispa
 - **Automated ATS Integration**: Directly queries live ATS APIs (Greenhouse, Lever, Ashby) for your target dream companies (e.g., Sarvam AI, Databricks, Cloudflare, Razorpay, CRED, PhonePe, Hasura, Zepto, etc.).
 - **Strict Priority Ordering**: Matches from your Dream Companies are positioned **first** (Tier 1) at the top of the email digest and console summary, followed by top verified opportunities from other trusted sources (Tier 2).
 
-### 2. 🌐 Multi-Stream Trusted Sources
-The agent dynamically aggregates from verified developer sources:
+### 2. 🌐 Multi-Stream Trusted Portals & Real Job Ingestion
+The agent dynamically aggregates from verified developer job boards and direct ATS feeds:
 1. **Dream Companies ATS Live Stream**: Real-time Ashby (`api.ashbyhq.com`), Greenhouse (`boards-api.greenhouse.io`), and Lever (`api.lever.co`) endpoints with zero intermediary lag.
-2. **Google Jobs & Regional Tech Hiring RSS Stream**: Real-time hiring feeds for Bengaluru, Hyderabad, Chennai.
-3. **Hacker News Y Combinator Jobs**: Direct founder/engineer postings from YC startups.
-4. **Remotive Live Developer API**: Verified software engineering listings.
-5. **Arbeitnow Developer API**: Verified engineering roles.
-6. **Curated Product Tech Corpus**: High-affinity product tech startups tailored to the loaded configuration profile with direct application links.
+2. **LinkedIn Verified Engineering Stream**: Real-time Software & Backend Engineer postings (`in.linkedin.com/jobs/view/...`).
+3. **Indeed Direct Jobs Stream**: Active developer openings with direct requisition endpoints (`in.indeed.com/viewjob?...`).
+4. **Naukri Tech Portal Stream**: Direct tech listings (`naukri.com/job-listings-...`) filtered for core backend engineering.
+5. **Hacker News Y Combinator Jobs**: Direct founder/engineer postings from YC startups.
+6. **Remotive Live Developer API**: Verified software engineering listings.
+7. **Arbeitnow Developer API**: Verified engineering roles.
+8. **Curated Product Tech Corpus**: High-affinity product tech startups tailored to the loaded configuration profile with direct application links.
+*(Note: Completely eliminates all news feeds and media scrapers to guarantee 100% authentic job posts).*
 
 ### 3. 🎨 Executive & Cleaner Email Template
 - **Zero Collision Layout**: Replaced fragile CSS flex layouts with robust table headers so location pills (`📍 On-site • Bengaluru`) never clash or overlap with job titles across email clients.
@@ -44,33 +47,35 @@ The agent dynamically aggregates from verified developer sources:
 - **Target Locations**: Bengaluru, Chennai, Coimbatore, or Hyderabad (India).
 - **Recency**: Posted strictly within the last **14 days**.
 - **Languages**: Python, Rust, Go, SQL, C++.
-- **Seniority**: 1–3 years experience (SDE I / Mid-level Backend Engineer). Automatically filters out executive/director titles.
+- **Deep Job Description (JD) Screening**: Automatically scrapes and scans the full Job Description text for required Years of Experience (YOE). Strictly **rejects** senior roles requiring `4+`, `5+`, `6+`, `8+`, `10+` YOE to ensure zero time wasted on misaligned senior postings.
+- **Seniority**: Strictly validated for 1–3 years experience (SDE I / Mid-level Backend Engineer). Automatically filters out Senior, Lead, Staff, Principal, and Director titles.
+- **Strict Role Exclusion**: Automatically excludes **SRE**, Site Reliability, IT Operations, L1/L2/L3 support, technical support, helpdesk, customer support, and QA/testing roles to focus purely on core software development, backend systems, and data infrastructure.
 
 ---
 
 ## 📁 Repository Structure
 - [job_agent.py](file:///d:/Repositories/Hire/job_agent.py) - Main automated filter & multi-stream email dispatcher agent.
-- [config.json](file:///d:/Repositories/Hire/config.json) - Backend & Data Infrastructure configuration with Dream Companies & stream toggles.
-- [config_AIML.json](file:///d:/Repositories/Hire/config_AIML.json) - AI/ML & LLM Platform engineering configuration.
-- [config_rust_systems.json](file:///d:/Repositories/Hire/config_rust_systems.json) - Rust & High-Throughput systems configuration.
-- `job_matches_email.html` - Formatted responsive HTML email output preview.
+- [config.json](file:///d:/Repositories/Hire/config.json) - **Primary Configuration**: 1-3 YOE Backend & Data Infrastructure profile with Dream Companies, SDE requirements, and multi-stream toggles.
+- `job_matches_email.html` - Formatted responsive HTML email output preview for `config.json`.
+- [config_AIML.json](file:///d:/Repositories/Hire/config_AIML.json) - *(Experimental Sandbox)* AI/ML & LLM Platform engineering test profile.
+- [config_rust_systems.json](file:///d:/Repositories/Hire/config_rust_systems.json) - *(Experimental Sandbox)* Rust & High-Throughput systems test profile.
 
 ---
 
-## 🚀 Execution & CLI Options
+## 🚀 Execution
 
-### 1. Run with Default Config:
+### Single Primary Run (Default):
+Running without arguments runs your primary configuration (`config.json`) exclusively:
 ```bash
 python job_agent.py
 ```
 
-### 2. Run with Specific Config Profiles:
+Double-click `job_matches_email.html` to preview the email digest in any browser.
+
+*(Optional Experimental Sandbox Runs)*:
 ```bash
 python job_agent.py config=config_AIML.json
-python job_agent.py config=config_rust_systems.json
 ```
-
-Double-click `job_matches_email.html` (or `job_matches_config_AIML.html`) to preview the email in any browser.
 
 ---
 
