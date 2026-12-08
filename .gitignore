@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.env
+*.pdf
+job_matches_email.html
+config_AIML.json
+config_rust_systems.json

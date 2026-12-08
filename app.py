@@ -1,0 +1,571 @@
+#!/usr/bin/env python3
+"""
+Hire Studio: Job Applications, Gmail MCP Sync & Interview Experience Tracker
+----------------------------------------------------------------------------
+FastAPI backend & REST/MCP-ready API backed by local PostgreSQL 17:
+  - `job_applications`
+  - `cold_outreach`
+  - `interview_experiences` (1-to-many round-wise questions & notes per application_id)
+"""
+
+import copy
+import os
+from contextlib import asynccontextmanager
+from typing import Any, Dict, List, Optional
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+import db
+import outreach_service
+from job_agent import JobFilterAgent
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+
+
+class JobCreateRequest(BaseModel):
+    company: str = Field(..., min_length=1)
+    title: str = Field(..., min_length=1)
+    location: str = "Bengaluru"
+    work_model: str = "Hybrid"
+    apply_url: str = Field(..., min_length=4)
+    tech_stack: List[str] = Field(default_factory=lambda: ["Python", "PostgreSQL"])
+    is_dream_company: bool = False
+    verified_yoe: str = "1–3 YOE (Verified)"
+    date_posted: str = ""
+    source: str = "Manual Entry"
+    status: str = "DISCOVERED"
+    notes: str = ""
+    followed_up: bool = False
+    follow_up_notes: str = ""
+
+
+class JobUpdateRequest(BaseModel):
+    status: Optional[str] = None
+    notes: Optional[str] = None
+    followed_up: Optional[bool] = None
+    follow_up_notes: Optional[str] = None
+    follow_up_source: Optional[str] = None
+    gmail_thread_id: Optional[str] = None
+
+
+class FollowUpPayload(BaseModel):
+    followed_up: bool = True
+    follow_up_subject: str = ""
+    follow_up_snippet: str = ""
+    follow_up_notes: str = ""
+    follow_up_source: str = "GMAIL_MCP"
+    gmail_thread_id: str = ""
+    auto_status: Optional[str] = "REPLIED"
+
+
+class InterviewRoundCreateRequest(BaseModel):
+    round_number: Optional[int] = None
+    round_name: str = Field(..., min_length=1)
+    round_type: str = "Technical"
+    interview_date: str = ""
+    interviewer_info: str = ""
+    questions_asked: List[str] = Field(default_factory=list)
+    experience_notes: str = ""
+    difficulty: str = "Medium"
+    outcome: str = "Pending"
+
+
+class InterviewRoundUpdateRequest(BaseModel):
+    round_number: Optional[int] = None
+    round_name: Optional[str] = None
+    round_type: Optional[str] = None
+    interview_date: Optional[str] = None
+    interviewer_info: Optional[str] = None
+    questions_asked: Optional[List[str]] = None
+    experience_notes: Optional[str] = None
+    difficulty: Optional[str] = None
+    outcome: Optional[str] = None
+
+
+class OutreachGenerateRequest(BaseModel):
+    recipient_name: str = ""
+    recipient_role: str = "Engineering Manager"
+    recipient_email: str = ""
+
+
+class OutreachSaveRequest(BaseModel):
+    id: Optional[int] = None
+    job_id: Optional[int] = None
+    recipient_name: str = ""
+    recipient_role: str = "Engineering Manager"
+    recipient_email: str = ""
+    channel: str = "GMAIL_MCP"
+    subject: str = Field(..., min_length=1)
+    body: str = Field(..., min_length=1)
+    linkedin_note: str = ""
+    status: str = "DRAFT"
+    action: str = "create_draft"
+
+
+class OutreachStatusRequest(BaseModel):
+    status: str
+
+
+class ScanRequest(BaseModel):
+    send_digest: bool = False
+
+
+class ConfigUpdateRequest(BaseModel):
+    dream_companies: List[Dict[str, Any]]
+    job_sources: Dict[str, bool]
+    search_criteria: Dict[str, Any]
+    candidate_profile: Dict[str, Any]
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Initializes PostgreSQL database and production tables cleanly on startup."""
+    db.ensure_database_and_tables(CONFIG_PATH)
+    yield
+
+
+app = FastAPI(
+    title="Hire Studio — Job Pipeline, Gmail MCP & Interview Tracker",
+    version="2.0.0",
+    lifespan=lifespan,
+)
+
+if os.path.isdir(STATIC_DIR):
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/")
+def serve_dashboard():
+    """Serves the 3-tab dark studio dashboard."""
+    index_path = os.path.join(STATIC_DIR, "index.html")
+    if not os.path.exists(index_path):
+        raise HTTPException(status_code=404, detail="Dashboard UI static/index.html not found.")
+    return FileResponse(index_path)
+
+
+@app.get("/api/health")
+def health_check() -> Dict[str, Any]:
+    """Reports PostgreSQL connectivity, table names, and Gmail configuration readiness."""
+    try:
+        stats = db.get_pipeline_stats(CONFIG_PATH)
+        email_cfg = db.get_email_settings(CONFIG_PATH)
+        return {
+            "ok": True,
+            "postgres_connected": True,
+            "stats": stats,
+            "gmail_configured": bool(email_cfg.get("sender_email") and email_cfg.get("sender_password")),
+            "mcp_queue_endpoint": "/api/mcp/queue",
+            "gmail_sync_targets_endpoint": "/api/gmail-sync/targets",
+        }
+    except Exception as exc:
+        return {"ok": False, "postgres_connected": False, "error": str(exc)}
+
+
+@app.get("/api/stats")
+def get_stats() -> Dict[str, Any]:
+    """Returns live metrics across job_applications, cold_outreach, and interview_experiences."""
+    return db.get_pipeline_stats(CONFIG_PATH)
+
+
+@app.get("/api/jobs")
+def get_jobs(
+    bucket: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    dream_only: bool = Query(default=False),
+    followed_up: Optional[bool] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+) -> List[Dict[str, Any]]:
+    """Lists job records stored in PostgreSQL."""
+    return db.list_jobs(
+        config_path=CONFIG_PATH,
+        bucket=bucket,
+        status=status,
+        dream_only=dream_only,
+        followed_up=followed_up,
+        search=q,
+    )
+
+
+@app.post("/api/jobs")
+def create_job(req: JobCreateRequest) -> Dict[str, Any]:
+    """Adds a job application directly to PostgreSQL."""
+    return db.create_job(req.model_dump(), config_path=CONFIG_PATH)
+
+
+@app.patch("/api/jobs/{job_id}")
+def update_job(job_id: int, req: JobUpdateRequest) -> Dict[str, Any]:
+    """Updates status, comments, or follow-up toggle on an application."""
+    try:
+        updated = db.update_job(
+            job_id,
+            status=req.status,
+            notes=req.notes,
+            followed_up=req.followed_up,
+            follow_up_notes=req.follow_up_notes,
+            follow_up_source=req.follow_up_source,
+            gmail_thread_id=req.gmail_thread_id,
+            config_path=CONFIG_PATH,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+    if not updated:
+        raise HTTPException(status_code=404, detail="Job application not found.")
+    return db.get_job(job_id, config_path=CONFIG_PATH) or updated
+
+
+@app.delete("/api/jobs/{job_id}")
+def delete_job(job_id: int) -> Dict[str, bool]:
+    """Deletes a job application (cascading to outreach and interview rounds)."""
+    if not db.delete_job(job_id, config_path=CONFIG_PATH):
+        raise HTTPException(status_code=404, detail="Job application not found.")
+    return {"deleted": True}
+
+
+@app.post("/api/scan")
+def run_job_scan(req: ScanRequest = ScanRequest()) -> Dict[str, Any]:
+    """Runs JobFilterAgent across live streams and persists screened 1–3 YOE SDE jobs."""
+    agent = JobFilterAgent(config_path=CONFIG_PATH)
+    matches = agent.run(send_digest=req.send_digest, persist_db=True)
+    return {
+        "ok": True,
+        "matched_count": len(matches),
+        "stats": db.get_pipeline_stats(CONFIG_PATH),
+    }
+
+
+# ---------------------------------------------------------------------------
+# One-to-Many Interview Experience Rounds (linked by application_id)
+# ---------------------------------------------------------------------------
+
+@app.get("/api/applications/{application_id}/interviews")
+def get_application_interviews(application_id: int) -> List[Dict[str, Any]]:
+    """Lists all interview rounds for an application_id."""
+    if not db.get_job(application_id, config_path=CONFIG_PATH):
+        raise HTTPException(status_code=404, detail="Application not found.")
+    return db.list_interviews(application_id, config_path=CONFIG_PATH)
+
+
+@app.post("/api/applications/{application_id}/interviews")
+def add_interview_round(application_id: int, req: InterviewRoundCreateRequest) -> Dict[str, Any]:
+    """Creates a new interview round row linked to application_id."""
+    if not db.get_job(application_id, config_path=CONFIG_PATH):
+        raise HTTPException(status_code=404, detail="Application not found.")
+    return db.create_interview_round(application_id, req.model_dump(), config_path=CONFIG_PATH)
+
+
+@app.patch("/api/interviews/{round_id}")
+def edit_interview_round(round_id: int, req: InterviewRoundUpdateRequest) -> Dict[str, Any]:
+    """Updates an existing interview round row."""
+    updated = db.update_interview_round(round_id, req.model_dump(exclude_none=True), config_path=CONFIG_PATH)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Interview round not found.")
+    return updated
+
+
+@app.delete("/api/interviews/{round_id}")
+def remove_interview_round(round_id: int) -> Dict[str, bool]:
+    """Deletes an interview round row."""
+    if not db.delete_interview_round(round_id, config_path=CONFIG_PATH):
+        raise HTTPException(status_code=404, detail="Interview round not found.")
+    return {"deleted": True}
+
+
+# ---------------------------------------------------------------------------
+# Gmail MCP Follow-Up Sync & IMAP Fallback
+# ---------------------------------------------------------------------------
+
+@app.get("/api/gmail-sync/targets")
+def gmail_sync_targets() -> Dict[str, Any]:
+    """Returns applied applications and suggested Gmail search queries for Gmail MCP reads."""
+    targets = db.get_gmail_sync_targets(CONFIG_PATH)
+    return {
+        "count": len(targets),
+        "targets": targets,
+    }
+
+
+@app.post("/api/applications/{application_id}/followup")
+def record_application_followup(application_id: int, req: FollowUpPayload) -> Dict[str, Any]:
+    """
+    Records a follow-up event (called by Gmail MCP sync or UI).
+    Updates `followed_up`, appends subject/snippet to `follow_up_notes`, and updates status.
+    """
+    job = db.get_job(application_id, config_path=CONFIG_PATH)
+    if not job:
+        raise HTTPException(status_code=404, detail="Application not found.")
+
+    notes_parts = []
+    if req.follow_up_subject:
+        notes_parts.append(f"Subject: {req.follow_up_subject}")
+    if req.follow_up_snippet:
+        notes_parts.append(f"Summary: {req.follow_up_snippet}")
+    if req.follow_up_notes:
+        notes_parts.append(req.follow_up_notes)
+    combined_notes = "\n".join(notes_parts).strip()
+
+    existing_notes = (job.get("follow_up_notes") or "").strip()
+    if combined_notes and existing_notes and combined_notes not in existing_notes:
+        final_notes = f"{combined_notes}\n---\n{existing_notes}"
+    else:
+        final_notes = combined_notes or existing_notes
+
+    next_status = None
+    if req.auto_status and req.auto_status in db.VALID_JOB_STATUSES:
+        if job.get("status") not in ("INTERVIEWING", "OFFER"):
+            next_status = req.auto_status
+
+    updated = db.update_job(
+        application_id,
+        status=next_status,
+        followed_up=req.followed_up,
+        follow_up_notes=final_notes,
+        follow_up_source=req.follow_up_source or "GMAIL_MCP",
+        gmail_thread_id=req.gmail_thread_id or None,
+        config_path=CONFIG_PATH,
+    )
+    return db.get_job(application_id, config_path=CONFIG_PATH) or updated
+
+
+@app.post("/api/gmail-sync/imap")
+def sync_gmail_followups_imap() -> Dict[str, Any]:
+    """Scans INBOX headers via IMAP SSL for replies matching applied companies."""
+    email_cfg = db.get_email_settings(CONFIG_PATH)
+    targets = db.get_gmail_sync_targets(CONFIG_PATH)
+    try:
+        hits = outreach_service.scan_gmail_followups_imap(email_cfg, targets)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"IMAP follow-up check failed: {exc}") from exc
+
+    updated_ids = []
+    for hit in hits:
+        app_id = hit["application_id"]
+        note_line = f"[{hit['date']}] From: {hit['from']} | Subject: {hit['subject']}"
+        db.update_job(
+            app_id,
+            status="REPLIED",
+            followed_up=True,
+            follow_up_notes=note_line,
+            follow_up_source="GMAIL_IMAP",
+            gmail_thread_id=hit.get("message_id", ""),
+            config_path=CONFIG_PATH,
+        )
+        updated_ids.append(app_id)
+
+    return {
+        "ok": True,
+        "checked_targets": len(targets),
+        "matched_count": len(hits),
+        "updated_application_ids": updated_ids,
+        "matches": hits,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Cold Outreach & Gmail MCP Queue
+# ---------------------------------------------------------------------------
+
+@app.get("/api/outreach")
+def get_outreach_list(
+    job_id: Optional[int] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+) -> List[Dict[str, Any]]:
+    """Lists cold outreach drafts and sent logs from PostgreSQL."""
+    return db.list_outreach(config_path=CONFIG_PATH, job_id=job_id, status=status)
+
+
+@app.post("/api/outreach/generate/{job_id}")
+def generate_outreach_draft(job_id: int, req: OutreachGenerateRequest) -> Dict[str, Any]:
+    """Generates a tailored cold email + LinkedIn note + Gmail MCP payload for a job."""
+    job_row = db.get_job(job_id, config_path=CONFIG_PATH)
+    if not job_row:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    cfg = db.load_config(CONFIG_PATH)
+    profile = cfg.get("candidate_profile", {})
+    email_cfg = db.get_email_settings(CONFIG_PATH)
+    default_email = req.recipient_email or email_cfg.get("recipient_email", "")
+    draft = outreach_service.draft_cold_outreach(
+        job_row=job_row,
+        candidate_profile=profile,
+        recipient_name=req.recipient_name,
+        recipient_role=req.recipient_role,
+        recipient_email=default_email,
+    )
+    saved = db.save_outreach(draft, config_path=CONFIG_PATH)
+    return db.get_outreach(saved["id"], config_path=CONFIG_PATH) or saved
+
+
+@app.post("/api/outreach")
+def save_outreach_record(req: OutreachSaveRequest) -> Dict[str, Any]:
+    """Saves or updates an outreach draft and regenerates its Gmail MCP payload."""
+    job_row: Dict[str, Any] = {}
+    if req.job_id:
+        job_row = db.get_job(req.job_id, config_path=CONFIG_PATH) or {}
+
+    payload = req.model_dump()
+    payload["mcp_payload"] = outreach_service.build_gmail_mcp_payload(
+        recipient_email=req.recipient_email,
+        subject=req.subject,
+        body=req.body,
+        job_row=job_row or {"job_id": req.job_id},
+        action=req.action,
+    )
+    saved = db.save_outreach(payload, config_path=CONFIG_PATH)
+    return db.get_outreach(saved["id"], config_path=CONFIG_PATH) or saved
+
+
+@app.post("/api/outreach/{outreach_id}/queue-mcp")
+def queue_for_gmail_mcp(outreach_id: int) -> Dict[str, Any]:
+    """Marks an outreach item as `QUEUED_MCP` with a fresh Gmail MCP tool payload."""
+    row = db.get_outreach(outreach_id, config_path=CONFIG_PATH)
+    if not row:
+        raise HTTPException(status_code=404, detail="Outreach record not found.")
+
+    mcp_payload = outreach_service.build_gmail_mcp_payload(
+        recipient_email=row.get("recipient_email", ""),
+        subject=row["subject"],
+        body=row["body"],
+        job_row=row,
+        action="create_draft",
+    )
+    updated = db.update_outreach_status(
+        outreach_id,
+        status="QUEUED_MCP",
+        channel="GMAIL_MCP",
+        mcp_payload=mcp_payload,
+        config_path=CONFIG_PATH,
+    )
+    return db.get_outreach(updated["id"], config_path=CONFIG_PATH) or updated
+
+
+@app.post("/api/outreach/{outreach_id}/gmail-draft")
+def push_to_gmail_drafts(outreach_id: int) -> Dict[str, Any]:
+    """Creates a safe draft inside `[Gmail]/Drafts` via IMAP SSL without sending."""
+    row = db.get_outreach(outreach_id, config_path=CONFIG_PATH)
+    if not row:
+        raise HTTPException(status_code=404, detail="Outreach record not found.")
+    email_cfg = db.get_email_settings(CONFIG_PATH)
+    try:
+        draft_ref = outreach_service.save_gmail_draft_imap(
+            email_cfg=email_cfg,
+            recipient_email=row.get("recipient_email", ""),
+            subject=row["subject"],
+            body=row["body"],
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Gmail IMAP draft failed: {exc}") from exc
+
+    db.update_outreach_status(
+        outreach_id,
+        status="DRAFTED_IN_GMAIL",
+        channel="GMAIL_DRAFT_IMAP",
+        gmail_message_id=draft_ref,
+        config_path=CONFIG_PATH,
+    )
+    return db.get_outreach(outreach_id, config_path=CONFIG_PATH)
+
+
+@app.post("/api/outreach/{outreach_id}/send-smtp")
+def send_via_smtp(outreach_id: int) -> Dict[str, Any]:
+    """Dispatches a single outreach email via Gmail SMTP when explicitly confirmed."""
+    row = db.get_outreach(outreach_id, config_path=CONFIG_PATH)
+    if not row:
+        raise HTTPException(status_code=404, detail="Outreach record not found.")
+    email_cfg = db.get_email_settings(CONFIG_PATH)
+    try:
+        msg_ref = outreach_service.send_smtp_email(
+            email_cfg=email_cfg,
+            recipient_email=row.get("recipient_email", ""),
+            subject=row["subject"],
+            body=row["body"],
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"SMTP send failed: {exc}") from exc
+
+    db.update_outreach_status(
+        outreach_id,
+        status="SENT",
+        channel="GMAIL_SMTP",
+        gmail_message_id=msg_ref,
+        config_path=CONFIG_PATH,
+    )
+    return db.get_outreach(outreach_id, config_path=CONFIG_PATH)
+
+
+@app.patch("/api/outreach/{outreach_id}/status")
+def set_outreach_status(outreach_id: int, req: OutreachStatusRequest) -> Dict[str, Any]:
+    """Manually updates outreach status."""
+    try:
+        updated = db.update_outreach_status(outreach_id, status=req.status, config_path=CONFIG_PATH)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+    if not updated:
+        raise HTTPException(status_code=404, detail="Outreach record not found.")
+    return db.get_outreach(outreach_id, config_path=CONFIG_PATH) or updated
+
+
+@app.delete("/api/outreach/{outreach_id}")
+def delete_outreach_record(outreach_id: int) -> Dict[str, bool]:
+    """Deletes an outreach record from PostgreSQL."""
+    if not db.delete_outreach(outreach_id, config_path=CONFIG_PATH):
+        raise HTTPException(status_code=404, detail="Outreach record not found.")
+    return {"deleted": True}
+
+
+@app.get("/api/mcp/queue")
+def get_gmail_mcp_queue() -> Dict[str, Any]:
+    """Returns pending outreach items formatted for Gmail MCP plugin execution."""
+    rows = db.list_outreach(config_path=CONFIG_PATH, status="QUEUED_MCP")
+    return {
+        "count": len(rows),
+        "target": "gmail-mcp",
+        "items": [
+            {
+                "outreach_id": r["id"],
+                "job_id": r["job_id"],
+                "company": r.get("job_company", ""),
+                "title": r.get("job_title", ""),
+                "mcp_payload": r.get("mcp_payload", {}),
+            }
+            for r in rows
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Full Config Editor (config.json)
+# ---------------------------------------------------------------------------
+
+@app.get("/api/config")
+def get_config() -> Dict[str, Any]:
+    """Reads UI-editable preferences (excludes Postgres & Gmail credentials, which belong in env vars)."""
+    cfg = copy.deepcopy(db.load_config(CONFIG_PATH))
+    return {
+        "dream_companies": cfg.get("dream_companies", []),
+        "job_sources": cfg.get("job_sources", {}),
+        "search_criteria": cfg.get("search_criteria", {}),
+        "candidate_profile": cfg.get("candidate_profile", {}),
+    }
+
+
+@app.put("/api/config")
+def update_config(req: ConfigUpdateRequest) -> Dict[str, Any]:
+    """Updates search, dream companies, sources, and profile preferences in config.json."""
+    existing_cfg = db.load_config(CONFIG_PATH)
+    updates = req.model_dump()
+    existing_cfg["dream_companies"] = updates["dream_companies"]
+    existing_cfg["job_sources"] = updates["job_sources"]
+    existing_cfg["search_criteria"] = updates["search_criteria"]
+    existing_cfg["candidate_profile"] = updates["candidate_profile"]
+    db.save_config(existing_cfg, CONFIG_PATH)
+    return get_config()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=False)

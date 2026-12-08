@@ -1,0 +1,1664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hire Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236366f1'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3EHS%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-void: #09090b;
+      --bg-rail: #0c0c0f;
+      --bg-panel: #111115;
+      --bg-surface: #17171c;
+      --bg-hover: #1e1e25;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      --text: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent: #6366f1;
+      --accent-soft: rgba(99, 102, 241, 0.14);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.12);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.12);
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.12);
+      --sky: #38bdf8;
+      --sky-soft: rgba(56, 189, 248, 0.12);
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-void);
+      color: var(--text);
+      font-size: 13.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+    @media (max-width: 960px) { body { overflow: auto; } }
+
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    /* Consistent Dark Form Controls */
+    input:not([type="checkbox"]):not([type="radio"]),
+    select,
+    textarea {
+      background: var(--bg-void);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 13px;
+      font-family: inherit;
+      line-height: 1.4;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input:not([type="checkbox"]):not([type="radio"]), select { height: 35px; }
+    textarea { resize: vertical; padding: 9px 11px; }
+    input:not([type="checkbox"]):not([type="radio"]):hover, select:hover, textarea:hover { border-color: var(--border-strong); }
+    input:not([type="checkbox"]):not([type="radio"]):focus, select:focus, textarea:focus {
+      outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+    }
+    input::placeholder, textarea::placeholder { color: var(--text-muted); }
+
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.11); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.22); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 34px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+      border: 1px solid var(--border); background: var(--bg-surface); color: var(--text);
+      cursor: pointer; text-decoration: none; transition: 0.15s ease; box-shadow: var(--sheen);
+      font-family: inherit; white-space: nowrap;
+    }
+    .btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent); border-color: rgba(129, 140, 248, 0.5); color: #fff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 10px rgba(99, 102, 241, 0.25);
+    }
+    .btn-primary:hover { background: #5558e6; }
+    .btn-emerald { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; }
+    .btn-emerald:hover { background: rgba(16, 185, 129, 0.2); }
+    .btn-amber { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.35); color: #fcd34d; }
+    .btn-amber:hover { background: rgba(245, 158, 11, 0.2); }
+    .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-secondary); }
+    .btn-ghost:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+    .btn-danger { background: var(--rose-soft); border-color: rgba(244, 63, 94, 0.3); color: #fda4af; }
+    .btn-sm { height: 29px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+    .btn-full { width: 100%; }
+
+    /* APP SHELL: LEFT SIDEBAR (PREFERENCES + 3 TABS) + FLUID RIGHT WORKSPACE */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 276px minmax(0, 1fr);
+      height: 100vh;
+    }
+    @media (max-width: 960px) {
+      .app-shell { grid-template-columns: 1fr; height: auto; }
+    }
+
+    /* LEFT RAIL */
+    .left-rail {
+      background: var(--bg-rail);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      height: 100vh; overflow-y: auto;
+      padding: 16px 14px;
+      gap: 16px;
+    }
+    @media (max-width: 960px) { .left-rail { height: auto; border-right: none; border-bottom: 1px solid var(--border); } }
+
+    .brand-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 2px 4px;
+    }
+    .brand-left { display: flex; align-items: center; gap: 10px; }
+    .logo-mark {
+      width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0;
+      background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+      display: grid; place-items: center; font-weight: 700; font-size: 12px; color: #fff;
+      box-shadow: 0 0 16px rgba(99, 102, 241, 0.35);
+    }
+    .brand-name { font-size: 14.5px; font-weight: 600; letter-spacing: -0.02em; }
+    .db-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 10.5px; color: var(--text-secondary);
+      padding: 2px 8px; border-radius: 999px;
+      background: var(--bg-panel); border: 1px solid var(--border);
+    }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
+    .dot.err { background: var(--rose); box-shadow: 0 0 6px var(--rose); }
+
+    /* Vertical 3-Tab Switcher on Left Rail */
+    .nav-group { display: flex; flex-direction: column; gap: 3px; }
+    .nav-label {
+      font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--text-muted); padding: 0 8px 4px;
+    }
+    .tab-btn {
+      border: 1px solid transparent; background: transparent; color: var(--text-secondary);
+      padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 500;
+      cursor: pointer; transition: 0.14s ease; display: flex; align-items: center; justify-content: space-between;
+      font-family: inherit; width: 100%; text-align: left;
+    }
+    .tab-btn:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); }
+    .tab-btn.active {
+      background: var(--bg-surface); color: var(--text);
+      border-color: var(--border); box-shadow: var(--sheen);
+    }
+    .tab-btn-left { display: inline-flex; align-items: center; gap: 8px; }
+    .tab-count {
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.05); padding: 1px 7px; border-radius: 999px;
+    }
+    .tab-btn.active .tab-count { color: #c7d2fe; background: var(--accent-soft); }
+
+    /* Left-Side Preferences Panel */
+    .pref-section {
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .pref-block { display: flex; flex-direction: column; gap: 6px; }
+    .pref-title {
+      font-size: 11px; font-weight: 600; color: var(--text-secondary);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .pref-reset { font-size: 11px; color: var(--text-muted); cursor: pointer; background: none; border: none; padding: 0; font-family: inherit; }
+    .pref-reset:hover { color: var(--text); }
+
+    .seg-vertical { display: flex; flex-direction: column; gap: 3px; }
+    .seg-item {
+      border: 1px solid transparent; background: transparent; color: var(--text-secondary);
+      padding: 6px 9px; border-radius: 7px; font-size: 12.5px; cursor: pointer;
+      display: flex; justify-content: space-between; align-items: center; font-family: inherit;
+    }
+    .seg-item:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); }
+    .seg-item.active { background: var(--bg-surface); color: var(--text); border-color: var(--border); }
+
+    .chip-pool { display: flex; flex-wrap: wrap; gap: 5px; }
+    .filter-chip {
+      font-family: var(--font-mono); font-size: 11px; padding: 3px 8px; border-radius: 6px;
+      background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-secondary);
+      cursor: pointer; transition: 0.12s ease;
+    }
+    .filter-chip:hover { border-color: var(--border-strong); color: var(--text); }
+    .filter-chip.active { background: var(--accent-soft); border-color: rgba(99, 102, 241, 0.45); color: #c7d2fe; }
+
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 9px; border-radius: 8px; background: var(--bg-panel); border: 1px solid var(--border);
+      cursor: pointer; font-size: 12.5px; color: var(--text-secondary); user-select: none;
+    }
+    .switch {
+      width: 32px; height: 18px; border-radius: 999px; position: relative;
+      background: #27272a; border: 1px solid var(--border-strong); transition: 0.2s ease; flex-shrink: 0;
+    }
+    .switch::after {
+      content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+      border-radius: 50%; background: #a1a1aa; transition: 0.2s ease;
+    }
+    .switch.on { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.55); }
+    .switch.on::after { transform: translateX(14px); background: var(--emerald); }
+
+    /* RIGHT WORKSPACE CANVAS */
+    .workspace-shell {
+      display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+      background: radial-gradient(750px 320px at 75% -15%, rgba(99, 102, 241, 0.06), transparent 60%), var(--bg-void);
+    }
+    @media (max-width: 960px) { .workspace-shell { height: auto; overflow: visible; } }
+
+    .workspace-header {
+      padding: 14px 24px; border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      background: rgba(9, 9, 11, 0.72); backdrop-filter: blur(10px);
+    }
+    .header-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .view-title { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
+    .metrics-inline { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-muted); }
+    .metrics-inline strong { font-family: var(--font-mono); color: var(--text-secondary); font-weight: 600; }
+
+    .header-search { position: relative; width: 280px; max-width: 100%; }
+    .header-search input { width: 100%; padding-left: 30px; }
+    .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 13px; pointer-events: none; }
+
+    .workspace-body { flex: 1; overflow-y: auto; padding: 18px 24px 40px; }
+    @media (max-width: 960px) { .workspace-body { overflow: visible; } }
+
+    /* SPLIT MASTER-DETAIL WORKSPACE (for New Jobs & Applied & Interviews) */
+    .split-pane {
+      display: grid; grid-template-columns: minmax(340px, 1fr) minmax(380px, 1.08fr); gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1120px) { .split-pane { grid-template-columns: 1fr; } }
+
+    .list-column { display: flex; flex-direction: column; gap: 8px; }
+
+    .job-row {
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 13px 15px; cursor: pointer; transition: 0.14s ease; box-shadow: var(--sheen);
+      position: relative;
+    }
+    .job-row:hover { border-color: var(--border-strong); background: #141419; }
+    .job-row.selected { border-color: rgba(99, 102, 241, 0.65); background: #15151d; box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.25); }
+    .job-row.dream-row { border-left: 3px solid var(--amber); }
+
+    .row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .row-id { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+    .monogram {
+      width: 34px; height: 34px; border-radius: 8px; flex-shrink: 0;
+      background: var(--bg-surface); border: 1px solid var(--border);
+      display: grid; place-items: center; font-weight: 600; font-size: 11.5px; color: var(--text);
+      font-family: var(--font-mono); margin-top: 2px;
+    }
+    .monogram.dream { border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; background: rgba(245, 158, 11, 0.08); }
+    .row-title { font-size: 14px; font-weight: 600; margin: 0; line-height: 1.35; }
+    .row-meta { font-size: 12px; color: var(--text-secondary); margin-top: 2px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+    .tag {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 5px; line-height: 1.25;
+      border: 1px solid var(--border); background: var(--bg-surface); color: var(--text-secondary); white-space: nowrap;
+    }
+    .tag-amber { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.3); color: #fcd34d; }
+    .tag-emerald { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.3); color: #6ee7b7; }
+    .tag-indigo { background: var(--accent-soft); border-color: rgba(99, 102, 241, 0.35); color: #c7d2fe; }
+    .tag-sky { background: var(--sky-soft); border-color: rgba(56, 189, 248, 0.3); color: #7dd3fc; }
+    .tag-rose { background: var(--rose-soft); border-color: rgba(244, 63, 94, 0.3); color: #fda4af; }
+
+    .row-bottom {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin-top: 9px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.04);
+    }
+    .tech-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .tech-chip {
+      font-family: var(--font-mono); font-size: 10.5px; padding: 1px 6px; border-radius: 5px;
+      background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border); color: var(--text-secondary);
+    }
+
+    /* RIGHT STICKY INSPECTOR PANE */
+    .inspector-card {
+      position: sticky; top: 0;
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px 20px; box-shadow: var(--sheen);
+    }
+    .inspector-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .pill-group {
+      display: grid; grid-template-columns: repeat(3, 1fr); padding: 2px; border-radius: 8px; height: 34px;
+      background: var(--bg-void); border: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .pill-opt {
+      border: 1px solid transparent; background: transparent; color: var(--text-secondary);
+      padding: 0 8px; height: 28px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer;
+      font-family: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap;
+    }
+    .pill-opt.active { background: var(--bg-surface); color: var(--text); border-color: var(--border); }
+
+    .sub-box {
+      background: var(--bg-surface); border: 1px solid var(--border); border-radius: 9px;
+      padding: 13px 14px; margin-bottom: 12px;
+    }
+    .sub-title {
+      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--text-secondary); margin: 0 0 9px; display: flex; justify-content: space-between; align-items: center;
+    }
+
+    .field { margin-bottom: 11px; }
+    .field:last-child { margin-bottom: 0; }
+    .field label { display: block; font-size: 11.5px; font-weight: 500; color: var(--text-secondary); margin-bottom: 4px; }
+    .field input, .field textarea, .field select { width: 100%; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; margin-bottom: 11px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; align-items: end; margin-bottom: 11px; }
+    .grid-2 .field, .grid-3 .field { margin-bottom: 0; }
+    @media (max-width: 640px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+    /* One-to-Many Interview Timeline */
+    .timeline { position: relative; padding-left: 28px; display: flex; flex-direction: column; gap: 10px; }
+    .timeline::before {
+      content: ""; position: absolute; left: 10px; top: 10px; bottom: 10px; width: 1px; background: var(--border-strong);
+    }
+    .round-node {
+      position: relative; background: var(--bg-void); border: 1px solid var(--border);
+      border-radius: 9px; padding: 11px 13px;
+    }
+    .round-badge {
+      position: absolute; left: -28px; top: 11px; width: 22px; height: 22px; border-radius: 50%;
+      background: var(--bg-surface); border: 1px solid var(--accent); color: #c7d2fe;
+      font-family: var(--font-mono); font-size: 10px; font-weight: 600; display: grid; place-items: center;
+    }
+    .questions-list { margin: 7px 0; padding-left: 18px; font-size: 12.5px; color: var(--text); }
+    .questions-list li { margin-bottom: 3px; }
+    .q-input-row { display: flex; gap: 6px; margin-bottom: 6px; }
+    .q-input-row input { flex: 1; }
+
+    /* TAB 3: CONFIG STUDIO (Clean horizontal sections + interactive tag chip editors) */
+    .config-wrap { max-width: 920px; display: flex; flex-direction: column; gap: 14px; }
+    .config-subnav {
+      display: flex; flex-wrap: wrap; gap: 6px; padding: 4px;
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: 9px; width: fit-content;
+    }
+    .cfg-sub-btn {
+      border: 1px solid transparent; background: transparent; color: var(--text-secondary);
+      padding: 5px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 500; cursor: pointer; font-family: inherit;
+    }
+    .cfg-sub-btn.active { background: var(--bg-surface); color: var(--text); border-color: var(--border); }
+
+    .dream-item {
+      background: var(--bg-surface); border: 1px solid var(--border); border-radius: 9px;
+      padding: 10px 12px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .dream-top { display: grid; grid-template-columns: 1.2fr 120px 1fr 32px; gap: 8px; align-items: center; }
+    @media (max-width: 680px) { .dream-top { grid-template-columns: 1fr; } }
+
+    .tag-editor {
+      background: var(--bg-void); border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 9px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 40px;
+    }
+    .tag-editor:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15); }
+    .edit-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--bg-surface); border: 1px solid var(--border); border-radius: 6px;
+      padding: 2px 8px; font-size: 12px; color: var(--text);
+    }
+    .edit-chip button {
+      background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0; font-size: 12px; line-height: 1;
+    }
+    .edit-chip button:hover { color: var(--rose); }
+    .tag-editor input {
+      border: none !important; background: transparent !important; box-shadow: none !important;
+      height: 26px !important; padding: 2px 4px !important; flex: 1; min-width: 140px;
+    }
+
+    .source-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+    .source-card {
+      display: flex; justify-content: space-between; align-items: center; height: 44px;
+      padding: 0 12px; border-radius: 8px; background: var(--bg-surface); border: 1px solid var(--border);
+    }
+
+    /* Modals */
+    .overlay {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(4px);
+      display: none; justify-content: center; align-items: center; z-index: 60;
+    }
+    .overlay.open { display: flex; }
+    .modal-center {
+      width: min(560px, 94vw); max-height: 90vh; overflow-y: auto;
+      background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 13px;
+      padding: 22px; box-shadow: var(--sheen), 0 24px 60px rgba(0, 0, 0, 0.7);
+    }
+
+    pre.code-box {
+      background: var(--bg-void); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-family: var(--font-mono); font-size: 11.5px;
+      color: #a5f3fc; overflow-x: auto; white-space: pre-wrap; margin: 6px 0;
+    }
+    .empty-state {
+      text-align: center; padding: 38px 20px; border: 1px dashed var(--border-strong);
+      border-radius: 11px; color: var(--text-secondary);
+    }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 100; display: none;
+      background: var(--bg-surface); color: var(--text); border: 1px solid var(--border-strong);
+      padding: 9px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+    }
+    .toast.err { border-color: var(--rose); color: #fecdd3; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- LEFT SIDE: NAVIGATION + LIVE PREFERENCES & FILTERS -->
+    <aside class="left-rail">
+      <div class="brand-row">
+        <div class="brand-left">
+          <div class="logo-mark">HS</div>
+          <div class="brand-name">Hire Studio</div>
+        </div>
+        <div id="dbIndicator" class="db-pill"><span class="dot"></span><span class="mono">pg</span></div>
+      </div>
+
+      <!-- STRICTLY 3 TABS -->
+      <div class="nav-group">
+        <div class="nav-label">Workspace</div>
+        <button class="tab-btn active" data-tab="new" onclick="switchTab('new')">
+          <span class="tab-btn-left">✦ New Jobs</span>
+          <span id="tabNewCount" class="tab-count">0</span>
+        </button>
+        <button class="tab-btn" data-tab="applied" onclick="switchTab('applied')">
+          <span class="tab-btn-left">✓ Applied &amp; Interviews</span>
+          <span id="tabAppliedCount" class="tab-count">0</span>
+        </button>
+        <button class="tab-btn" data-tab="config" onclick="switchTab('config')">
+          <span class="tab-btn-left">⚙ Config</span>
+        </button>
+      </div>
+
+      <!-- LEFT SIDE PREFERENCES PANEL -->
+      <div class="pref-section" id="leftPrefPanel">
+        <!-- Context: New Jobs Preferences -->
+        <div id="pref-new-group">
+          <div class="pref-block">
+            <div class="pref-title">
+              <span>Preferences</span>
+              <button class="pref-reset" onclick="resetNewFilters()">Reset</button>
+            </div>
+            <label class="switch-row" onclick="toggleDreamFilter()">
+              <span>Dream Companies Only</span>
+              <span id="newDreamSwitch" class="switch"></span>
+            </label>
+          </div>
+
+          <div class="pref-block" style="margin-top:10px;">
+            <div class="pref-title"><span>Work Model</span></div>
+            <div class="chip-pool">
+              <button class="filter-chip active" data-wm="ALL" onclick="setWorkModelFilter('ALL', this)">All</button>
+              <button class="filter-chip" data-wm="On-site" onclick="setWorkModelFilter('On-site', this)">On-site</button>
+              <button class="filter-chip" data-wm="Hybrid" onclick="setWorkModelFilter('Hybrid', this)">Hybrid</button>
+            </div>
+          </div>
+
+          <div class="pref-block" style="margin-top:10px;">
+            <div class="pref-title"><span>Queue Status</span></div>
+            <div class="chip-pool">
+              <button class="filter-chip active" data-ns="ALL" onclick="setNewStatusFilter('ALL', this)">Active</button>
+              <button class="filter-chip" data-ns="DISCOVERED" onclick="setNewStatusFilter('DISCOVERED', this)">Discovered</button>
+              <button class="filter-chip" data-ns="TAILORED" onclick="setNewStatusFilter('TAILORED', this)">Tailored</button>
+              <button class="filter-chip" data-ns="SKIPPED" onclick="setNewStatusFilter('SKIPPED', this)">Skipped</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Context: Applied & Interviews Preferences -->
+        <div id="pref-applied-group" class="hidden">
+          <div class="pref-block">
+            <div class="pref-title">
+              <span>Follow-Up Toggle</span>
+              <button class="pref-reset" onclick="resetAppliedFilters()">Reset</button>
+            </div>
+            <div class="seg-vertical">
+              <button class="seg-item active" data-fu="ALL" onclick="setFollowUpFilter('ALL', this)"><span>All Applied</span></button>
+              <button class="seg-item" data-fu="true" onclick="setFollowUpFilter('true', this)"><span>✓ Got Followed Up</span></button>
+              <button class="seg-item" data-fu="false" onclick="setFollowUpFilter('false', this)"><span>⏳ Awaiting Reply</span></button>
+            </div>
+          </div>
+
+          <div class="pref-block" style="margin-top:10px;">
+            <div class="pref-title"><span>Pipeline Stage</span></div>
+            <div class="chip-pool">
+              <button class="filter-chip active" data-as="ALL" onclick="setAppliedStatusFilter('ALL', this)">All</button>
+              <button class="filter-chip" data-as="APPLIED" onclick="setAppliedStatusFilter('APPLIED', this)">APPLIED</button>
+              <button class="filter-chip" data-as="REPLIED" onclick="setAppliedStatusFilter('REPLIED', this)">REPLIED</button>
+              <button class="filter-chip" data-as="INTERVIEWING" onclick="setAppliedStatusFilter('INTERVIEWING', this)">INTERVIEWING</button>
+              <button class="filter-chip" data-as="OFFER" onclick="setAppliedStatusFilter('OFFER', this)">OFFER</button>
+              <button class="filter-chip" data-as="REJECTED" onclick="setAppliedStatusFilter('REJECTED', this)">REJECTED</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Shared Tech Preference Quick Filter -->
+        <div class="pref-block" id="techPrefBlock">
+          <div class="pref-title">
+            <span>Tech Filter</span>
+            <button class="pref-reset" onclick="clearTechFilter()">Clear</button>
+          </div>
+          <div id="leftTechChips" class="chip-pool"></div>
+        </div>
+
+        <!-- Active Criteria Summary -->
+        <div class="pref-block">
+          <div class="pref-title">
+            <span>Active Profile</span>
+            <button class="pref-reset" onclick="switchTab('config')">Edit →</button>
+          </div>
+          <div id="leftProfileSummary" style="font-size:11.5px; color:var(--text-muted); line-height:1.5;">
+            1–3 YOE • SDE / Backend
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT MAIN WORKSPACE -->
+    <div class="workspace-shell">
+      <header class="workspace-header">
+        <div class="header-left">
+          <h1 id="workspaceHeading" class="view-title">New Job Applications</h1>
+          <div class="metrics-inline">
+            <span>New <strong id="mNew">0</strong></span>
+            <span>·</span>
+            <span>Applied <strong id="mApplied">0</strong></span>
+            <span>·</span>
+            <span>Followed Up <strong id="mFollowed" style="color:#6ee7b7;">0</strong></span>
+            <span>·</span>
+            <span>Rounds <strong id="mRounds" style="color:#fcd34d;">0</strong></span>
+            <span>·</span>
+            <span>MCP Queue <strong id="mMcp" style="color:#7dd3fc;">0</strong></span>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+          <div id="headerSearchWrap" class="header-search" style="width:230px;">
+            <span class="search-icon">⌕</span>
+            <input id="globalSearch" type="text" placeholder="Search company, role..." oninput="reloadActiveTab()" />
+          </div>
+          <button class="btn btn-emerald btn-sm" style="height:35px;" onclick="openGmailSyncModal()">✉ Gmail Sync</button>
+          <button class="btn btn-sm" style="height:35px;" onclick="openAddJobModal()">+ Add Job</button>
+          <button id="scanBtn" class="btn btn-primary btn-sm" style="height:35px;" onclick="runLiveScan()">⚡ Scan Live Jobs</button>
+        </div>
+      </header>
+
+      <div class="workspace-body">
+        <!-- TAB 1: NEW JOBS (Master-Detail Split) -->
+        <section id="tab-new" class="split-pane">
+          <div id="newJobsList" class="list-column"></div>
+          <div id="newInspector" class="inspector-card"></div>
+        </section>
+
+        <!-- TAB 2: APPLIED & INTERVIEWS (Master-Detail Split) -->
+        <section id="tab-applied" class="split-pane hidden">
+          <div id="appliedJobsList" class="list-column"></div>
+          <div id="appliedInspector" class="inspector-card"></div>
+        </section>
+
+        <!-- TAB 3: CONFIG STUDIO -->
+        <section id="tab-config" class="hidden">
+          <div class="config-wrap">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div class="config-subnav">
+                <button class="cfg-sub-btn active" data-cfg="dream" onclick="switchConfigPane('dream', this)">Dream Companies</button>
+                <button class="cfg-sub-btn" data-cfg="criteria" onclick="switchConfigPane('criteria', this)">Search &amp; Screening</button>
+                <button class="cfg-sub-btn" data-cfg="sources" onclick="switchConfigPane('sources', this)">Sources</button>
+                <button class="cfg-sub-btn" data-cfg="profile" onclick="switchConfigPane('profile', this)">Profile</button>
+                <button class="cfg-sub-btn" data-cfg="raw" onclick="switchConfigPane('raw', this)">Raw JSON</button>
+              </div>
+              <button class="btn btn-primary" onclick="saveConfigFromUi()">Save config.json</button>
+            </div>
+
+            <!-- Config Pane: Dream Companies (2-line cards, zero URL truncation) -->
+            <div id="cfg-pane-dream" class="sub-box">
+              <div class="sub-title">
+                <span>Dream Companies (<span id="cfgDreamCount" class="mono">0</span>)</span>
+                <button class="btn btn-sm" onclick="addDreamCompanyRow()">+ Add Company</button>
+              </div>
+              <div id="dreamCompaniesContainer"></div>
+            </div>
+
+            <!-- Config Pane: Search & Screening (Interactive Chip Editors) -->
+            <div id="cfg-pane-criteria" class="sub-box hidden">
+              <div class="sub-title"><span>Search Criteria &amp; 1–3 YOE Enforcement</span></div>
+              <div class="grid-3">
+                <div class="field"><label>Min YOE</label><input id="cfgMinYoe" type="number" /></div>
+                <div class="field"><label>Max YOE</label><input id="cfgMaxYoe" type="number" /></div>
+                <div class="field"><label>Max Recency (Days)</label><input id="cfgRecency" type="number" /></div>
+              </div>
+              <div class="field"><label>Target Locations (press Enter to add)</label><div id="chipLocations" class="tag-editor"></div></div>
+              <div class="grid-2">
+                <div class="field"><label>Allowed Work Models</label><div id="chipAllowedModels" class="tag-editor"></div></div>
+                <div class="field"><label>Excluded Work Models</label><div id="chipExcludedModels" class="tag-editor"></div></div>
+              </div>
+              <div class="field"><label>Primary Languages</label><div id="chipLangs" class="tag-editor"></div></div>
+              <div class="field"><label>Core Technologies</label><div id="chipTechs" class="tag-editor"></div></div>
+              <div class="field"><label>Specializations (1 per line)</label><textarea id="cfgSpecs" rows="4"></textarea></div>
+              <div class="field"><label>Excluded Title Keywords (SRE / Support / Senior)</label><div id="chipExcludedTitles" class="tag-editor"></div></div>
+            </div>
+
+            <!-- Config Pane: Job Sources -->
+            <div id="cfg-pane-sources" class="sub-box hidden">
+              <div class="sub-title"><span>Job Portal &amp; ATS Streams</span></div>
+              <div id="jobSourcesToggles" class="source-grid"></div>
+            </div>
+
+            <!-- Config Pane: Candidate Profile -->
+            <div id="cfg-pane-profile" class="sub-box hidden">
+              <div class="sub-title"><span>Candidate Profile (Outreach Personalization)</span></div>
+              <div class="grid-2">
+                <div class="field"><label>Full Name</label><input id="cfgProfName" /></div>
+                <div class="field"><label>Years of Experience</label><input id="cfgProfYoe" /></div>
+              </div>
+              <div class="field"><label>Headline</label><input id="cfgProfHeadline" /></div>
+              <div class="grid-2">
+                <div class="field"><label>Email</label><input id="cfgProfEmail" /></div>
+                <div class="field"><label>Location</label><input id="cfgProfLoc" /></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>GitHub URL</label><input id="cfgProfGithub" /></div>
+                <div class="field"><label>LinkedIn URL</label><input id="cfgProfLinkedin" /></div>
+              </div>
+              <div class="field"><label>Key Highlights (1 per line)</label><textarea id="cfgProfHighlights" rows="4"></textarea></div>
+            </div>
+
+            <!-- Config Pane: Raw JSON -->
+            <div id="cfg-pane-raw" class="sub-box hidden">
+              <div class="sub-title"><span>Raw <span class="mono">config.json</span></span></div>
+              <textarea id="rawConfigJson" class="mono" rows="20" style="width:100%; font-size:12px;"></textarea>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADD JOB MODAL -->
+  <div id="addJobOverlay" class="overlay" onclick="if(event.target===this) closeAddJobModal()">
+    <div class="modal-center">
+      <div class="inspector-head" style="margin-bottom:12px;">
+        <h3 style="margin:0; font-size:16px;">Track Job Application</h3>
+        <button class="btn btn-ghost btn-sm" onclick="closeAddJobModal()">✕</button>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Company</label><input id="addCompany" placeholder="e.g. Razorpay" /></div>
+        <div class="field"><label>Role Title</label><input id="addTitle" placeholder="e.g. Backend Engineer" /></div>
+      </div>
+      <div class="grid-3">
+        <div class="field"><label>Location</label><input id="addLocation" value="Bengaluru" /></div>
+        <div class="field"><label>Work Model</label><select id="addModel"><option>On-site</option><option>Hybrid</option></select></div>
+        <div class="field"><label>Stage</label><select id="addStatus"><option value="DISCOVERED">New (DISCOVERED)</option><option value="APPLIED">APPLIED</option></select></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Direct Job URL</label><input id="addUrl" placeholder="https://..." /></div>
+        <div class="field"><label>Date Posted</label><input id="addDatePosted" type="date" /></div>
+      </div>
+      <div class="field"><label>Tech Stack (comma-separated)</label><input id="addTech" value="Python, Rust, PostgreSQL" /></div>
+      <div class="field">
+        <label class="switch-row" onclick="document.getElementById('addDreamSwitch').classList.toggle('on')">
+          <span>Dream Company Priority</span>
+          <span id="addDreamSwitch" class="switch"></span>
+        </label>
+      </div>
+      <button class="btn btn-primary" style="margin-top:10px;" onclick="submitNewJob()">Save to PostgreSQL</button>
+    </div>
+  </div>
+
+  <!-- GMAIL MCP SYNC MODAL -->
+  <div id="gmailSyncOverlay" class="overlay" onclick="if(event.target===this) closeGmailSyncModal()">
+    <div class="modal-center">
+      <div class="inspector-head" style="margin-bottom:12px;">
+        <h3 style="margin:0; font-size:16px;">Sync Applied Follow-Ups via Gmail MCP</h3>
+        <button class="btn btn-ghost btn-sm" onclick="closeGmailSyncModal()">✕</button>
+      </div>
+      <p style="font-size:12.5px; color:var(--text-secondary); margin-top:0;">
+        Read follow-ups from Gmail using Antigravity's <strong>Gmail MCP plugin</strong> and update matching applied roles in PostgreSQL:
+      </p>
+      <div class="field">
+        <label>Prompt to Trigger Gmail MCP Read</label>
+        <pre id="mcpSyncPrompt" class="code-box">Fetch GET http://127.0.0.1:8000/api/gmail-sync/targets, search my Gmail using the Gmail MCP tool for each applied company's suggested_gmail_query, and for any reply or interview invite found, POST to http://127.0.0.1:8000/api/applications/{application_id}/followup with followed_up=true, follow_up_subject, follow_up_snippet, and gmail_thread_id.</pre>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        <button class="btn btn-primary btn-sm" onclick="copyMcpSyncPrompt()">Copy Gmail MCP Prompt</button>
+        <button id="imapSyncBtn" class="btn btn-emerald btn-sm" onclick="runImapFollowupSync()">Run Built-in IMAP Inbox Check</button>
+      </div>
+      <div id="imapSyncResult" class="hidden"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const ALL_STATUSES = ["DISCOVERED", "TAILORED", "APPLIED", "OUTREACH_DRAFTED", "OUTREACH_SENT", "REPLIED", "INTERVIEWING", "OFFER", "REJECTED", "SKIPPED"];
+    let activeTab = "new";
+    let workModelFilter = "ALL";
+    let newStatusFilter = "ALL";
+    let followUpFilter = "ALL";
+    let appliedStatusFilter = "ALL";
+    let selectedTechFilter = "";
+
+    let newJobsCache = [];
+    let appliedJobsCache = [];
+    let selectedNewJobId = null;
+    let selectedAppliedJobId = null;
+    let activeInspectorPane = "followup";
+    let activeOutreachId = null;
+    let editingRoundId = null;
+
+    let loadedConfig = null;
+    let activeCfgPane = "dream";
+    const chipStores = {};
+
+    function toast(msg, err = false) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = err ? "toast err" : "toast";
+      el.style.display = "block";
+      setTimeout(() => { el.style.display = "none"; }, 3400);
+    }
+
+    function esc(v) {
+      return String(v || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...opts });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "Request failed");
+      return data;
+    }
+
+    function monogram(company) {
+      const parts = String(company || "JD").trim().split(/\s+/);
+      if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+      return String(company || "JD").slice(0, 2).toUpperCase();
+    }
+
+    function formatPostedMeta(job) {
+      const raw = (job.date_posted || "").trim();
+      const fallbackRaw = (!raw && job.created_at) ? String(job.created_at).slice(0, 10) : "";
+      const dateStr = raw || fallbackRaw;
+      const prefix = raw ? "Posted" : "Added";
+      if (!dateStr) {
+        return { shortLabel: "Date N/A", label: "Posted Date N/A", exactDate: "Unknown", tagCls: "" };
+      }
+      const m = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const dt = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(dateStr);
+      if (Number.isNaN(dt.getTime())) {
+        return { shortLabel: dateStr, label: `${prefix} ${dateStr}`, exactDate: dateStr, tagCls: "" };
+      }
+      const now = new Date();
+      const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const postMid = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+      const diffDays = Math.round((todayMid - postMid) / 86400000);
+      const exactShort = dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const exactIso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+
+      let age = exactShort;
+      if (diffDays <= 0) age = "Today";
+      else if (diffDays === 1) age = "1d ago";
+      else if (diffDays < 14) age = `${diffDays}d ago`;
+      else if (diffDays < 30) age = `${Math.floor(diffDays / 7)}w ago`;
+      else age = `${Math.floor(diffDays / 30)}mo ago`;
+
+      const tagCls = diffDays <= 3 ? "tag-emerald" : diffDays <= 14 ? "tag-sky" : "";
+      return {
+        shortLabel: `${age} (${exactShort})`,
+        label: `${prefix} ${age} · ${exactIso}`,
+        exactDate: exactIso,
+        tagCls,
+      };
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      ["new", "applied", "config"].forEach(t => document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab));
+
+      document.getElementById("pref-new-group").classList.toggle("hidden", tab !== "new");
+      document.getElementById("pref-applied-group").classList.toggle("hidden", tab !== "applied");
+      document.getElementById("techPrefBlock").classList.toggle("hidden", tab === "config");
+      document.getElementById("headerSearchWrap").classList.toggle("hidden", tab === "config");
+
+      const headings = {
+        new: "New Job Applications",
+        applied: "Applied & Interview Tracker",
+        config: "Preferences & Configuration",
+      };
+      document.getElementById("workspaceHeading").textContent = headings[tab];
+
+      if (tab === "new") loadNewJobs();
+      if (tab === "applied") loadAppliedJobs();
+      if (tab === "config") loadConfigEditor();
+    }
+
+    function reloadActiveTab() {
+      if (activeTab === "new") loadNewJobs();
+      if (activeTab === "applied") loadAppliedJobs();
+    }
+
+    // Left-Rail Preference Controls
+    function toggleDreamFilter() {
+      document.getElementById("newDreamSwitch").classList.toggle("on");
+      loadNewJobs();
+    }
+    function setWorkModelFilter(val, btn) {
+      workModelFilter = val;
+      document.querySelectorAll("[data-wm]").forEach(b => b.classList.toggle("active", b === btn));
+      loadNewJobs();
+    }
+    function setNewStatusFilter(val, btn) {
+      newStatusFilter = val;
+      document.querySelectorAll("[data-ns]").forEach(b => b.classList.toggle("active", b === btn));
+      loadNewJobs();
+    }
+    function resetNewFilters() {
+      workModelFilter = "ALL";
+      newStatusFilter = "ALL";
+      selectedTechFilter = "";
+      document.getElementById("newDreamSwitch").classList.remove("on");
+      document.querySelectorAll("[data-wm]").forEach(b => b.classList.toggle("active", b.dataset.wm === "ALL"));
+      document.querySelectorAll("[data-ns]").forEach(b => b.classList.toggle("active", b.dataset.ns === "ALL"));
+      renderLeftTechChips();
+      loadNewJobs();
+    }
+
+    function setFollowUpFilter(val, btn) {
+      followUpFilter = val;
+      document.querySelectorAll("[data-fu]").forEach(b => b.classList.toggle("active", b === btn));
+      loadAppliedJobs();
+    }
+    function setAppliedStatusFilter(val, btn) {
+      appliedStatusFilter = val;
+      document.querySelectorAll("[data-as]").forEach(b => b.classList.toggle("active", b === btn));
+      loadAppliedJobs();
+    }
+    function resetAppliedFilters() {
+      followUpFilter = "ALL";
+      appliedStatusFilter = "ALL";
+      selectedTechFilter = "";
+      document.querySelectorAll("[data-fu]").forEach(b => b.classList.toggle("active", b.dataset.fu === "ALL"));
+      document.querySelectorAll("[data-as]").forEach(b => b.classList.toggle("active", b.dataset.as === "ALL"));
+      renderLeftTechChips();
+      loadAppliedJobs();
+    }
+
+    function toggleTechChip(tech) {
+      selectedTechFilter = selectedTechFilter === tech ? "" : tech;
+      renderLeftTechChips();
+      reloadActiveTab();
+    }
+    function clearTechFilter() {
+      selectedTechFilter = "";
+      renderLeftTechChips();
+      reloadActiveTab();
+    }
+
+    function renderLeftTechChips() {
+      const langs = (loadedConfig?.search_criteria?.primary_languages || ["Python", "Rust", "Go"]).slice(0, 4);
+      const techs = (loadedConfig?.search_criteria?.core_technologies || ["FastAPI", "PostgreSQL", "Kafka", "Apache Arrow"]).slice(0, 6);
+      const pool = [...new Set([...langs, ...techs])];
+      document.getElementById("leftTechChips").innerHTML = pool.map(t =>
+        `<button class="filter-chip ${selectedTechFilter === t ? "active" : ""}" onclick="toggleTechChip('${esc(t)}')">${esc(t)}</button>`
+      ).join("");
+    }
+
+    async function refreshStatsAndProfile() {
+      try {
+        const [h, cfg] = await Promise.all([api("/api/health"), api("/api/config")]);
+        loadedConfig = cfg;
+        renderLeftTechChips();
+        const sc = cfg.search_criteria || {};
+        document.getElementById("leftProfileSummary").innerHTML =
+          `<span class="mono" style="color:var(--text-secondary);">${sc.min_experience_years ?? 1}–${sc.max_experience_years ?? 3} YOE</span> · ${(sc.allowed_work_models || []).join("/")}<br/>${(sc.target_locations || []).slice(0, 3).join(", ")}`;
+
+        const ind = document.getElementById("dbIndicator");
+        if (h.postgres_connected) {
+          const s = h.stats;
+          ind.innerHTML = `<span class="dot"></span><span class="mono">${esc(s.database)}</span>`;
+          document.getElementById("mNew").textContent = s.new_jobs;
+          document.getElementById("mApplied").textContent = s.applied_jobs;
+          document.getElementById("mFollowed").textContent = s.followed_up_jobs;
+          document.getElementById("mRounds").textContent = s.total_rounds;
+          document.getElementById("mMcp").textContent = s.queued_mcp;
+          document.getElementById("tabNewCount").textContent = s.new_jobs;
+          document.getElementById("tabAppliedCount").textContent = s.applied_jobs;
+        } else {
+          ind.innerHTML = `<span class="dot err"></span><span>err</span>`;
+        }
+      } catch {
+        document.getElementById("dbIndicator").innerHTML = `<span class="dot err"></span><span>off</span>`;
+      }
+    }
+
+    function applyLocalClientFilters(rows) {
+      return rows.filter(r => {
+        if (activeTab === "new" && workModelFilter !== "ALL" && r.work_model !== workModelFilter) return false;
+        if (selectedTechFilter) {
+          const stack = (r.tech_stack || []).map(x => x.toLowerCase());
+          if (!stack.some(x => x.includes(selectedTechFilter.toLowerCase()))) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderJobRow(j, isSelected, mode) {
+      const techs = (j.tech_stack || []);
+      const techHtml = techs.slice(0, 4).map(t => `<span class="tech-chip">${esc(t)}</span>`).join("")
+        + (techs.length > 4 ? `<span class="tech-chip">+${techs.length - 4}</span>` : "");
+
+      const statusCls = {
+        INTERVIEWING: "tag-amber", OFFER: "tag-emerald", REPLIED: "tag-emerald",
+        REJECTED: "tag-rose", APPLIED: "tag-indigo", OUTREACH_SENT: "tag-sky",
+      }[j.status] || "";
+      const posted = formatPostedMeta(j);
+
+      return `
+        <div class="job-row ${j.is_dream_company ? "dream-row" : ""} ${isSelected ? "selected" : ""}"
+             onclick="${mode === "new" ? `selectNewJob(${j.id})` : `selectAppliedJob(${j.id})`}">
+          <div class="row-top">
+            <div class="row-id">
+              <div class="monogram ${j.is_dream_company ? "dream" : ""}">${esc(monogram(j.company))}</div>
+              <div style="min-width:0;">
+                <h3 class="row-title">${esc(j.title)}</h3>
+                <div class="row-meta">
+                  <strong style="color:#e4e4e7;">${esc(j.company)}</strong>
+                  <span>·</span><span>${esc(j.work_model)} · ${esc(j.location)}</span>
+                  <span>·</span><span class="mono">${esc(j.verified_yoe || "1–3 YOE")}</span>
+                  <span>·</span><span class="mono" style="color:var(--text-secondary);" title="${esc(posted.label)}">🕒 ${esc(posted.shortLabel)}</span>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+              ${j.is_dream_company ? `<span class="tag tag-amber">★ Dream</span>` : ""}
+              <span class="tag ${statusCls}">${esc(j.status)}</span>
+              ${mode === "applied" && j.followed_up ? `<span class="tag tag-emerald">✓ Follow-up</span>` : ""}
+              ${mode === "applied" && j.round_count > 0 ? `<span class="tag tag-indigo mono">${j.round_count}R</span>` : ""}
+            </div>
+          </div>
+          <div class="row-bottom" onclick="event.stopPropagation()">
+            <div class="tech-row">${techHtml}</div>
+            <div style="display:flex; gap:5px; align-items:center;">
+              ${mode === "new" ? `
+                <a class="btn btn-sm" href="${esc(j.apply_url)}" target="_blank">Apply ↗</a>
+                <button class="btn btn-emerald btn-sm" onclick="markApplied(${j.id})">✓ Applied</button>
+              ` : `
+                <span class="switch ${j.followed_up ? "on" : ""}" title="Toggle Follow-up" onclick="quickToggleFollowUp(${j.id}, ${!j.followed_up})"></span>
+              `}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // TAB 1: NEW JOBS
+    async function loadNewJobs() {
+      const q = document.getElementById("globalSearch").value.trim();
+      const dreamOnly = document.getElementById("newDreamSwitch").classList.contains("on");
+      const params = new URLSearchParams({ bucket: "new" });
+      if (newStatusFilter !== "ALL") params.set("status", newStatusFilter);
+      if (dreamOnly) params.set("dream_only", "true");
+      if (q) params.set("q", q);
+
+      const rows = applyLocalClientFilters(await api(`/api/jobs?${params.toString()}`));
+      newJobsCache = rows;
+      if (!rows.some(r => r.id === selectedNewJobId)) {
+        selectedNewJobId = rows.length ? rows[0].id : null;
+      }
+
+      const listEl = document.getElementById("newJobsList");
+      listEl.innerHTML = rows.length
+        ? rows.map(j => renderJobRow(j, j.id === selectedNewJobId, "new")).join("")
+        : `<div class="empty-state">No unapplied jobs match your left-side preferences. Click <strong>⚡ Scan Live Jobs</strong> or adjust filters.</div>`;
+
+      renderNewInspector();
+    }
+
+    async function selectNewJob(id) {
+      selectedNewJobId = id;
+      document.getElementById("newJobsList").innerHTML = newJobsCache.map(j => renderJobRow(j, j.id === id, "new")).join("");
+      await renderNewInspector();
+    }
+
+    async function renderNewInspector() {
+      const pane = document.getElementById("newInspector");
+      const j = newJobsCache.find(x => x.id === selectedNewJobId);
+      if (!j) {
+        pane.innerHTML = `<div class="empty-state">Select a job on the left to inspect JD requirements, SDE match rationale, and cold outreach.</div>`;
+        return;
+      }
+      const reqs = (j.extracted_requirements || []).map(r => `<li>${esc(r)}</li>`).join("");
+      const comps = (j.sde_competencies || []).map(c => `<span class="tag tag-indigo">${esc(c)}</span>`).join("");
+      const posted = formatPostedMeta(j);
+
+      pane.innerHTML = `
+        <div class="inspector-head">
+          <div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+              ${j.is_dream_company ? `<span class="tag tag-amber">★ Dream Company</span>` : ""}
+              <span class="tag tag-emerald mono">${esc(j.verified_yoe || "1–3 YOE")}</span>
+              <span class="tag ${posted.tagCls} mono" title="Posted on ${esc(posted.exactDate)}">🕒 ${esc(posted.label)}</span>
+              <span class="tag">${esc(j.source)}</span>
+            </div>
+            <h2 style="margin:0; font-size:17px;">${esc(j.title)}</h2>
+            <div style="font-size:13px; color:var(--text-secondary); margin-top:2px;">${esc(j.company)} · ${esc(j.work_model)} · ${esc(j.location)}</div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <a href="${esc(j.apply_url)}" target="_blank" class="btn btn-primary btn-sm">Apply Direct ↗</a>
+            <button class="btn btn-emerald btn-sm" onclick="markApplied(${j.id})">✓ Mark Applied</button>
+          </div>
+        </div>
+
+        ${comps ? `<div class="sub-box"><div class="sub-title"><span>SDE Competencies</span></div><div style="display:flex; flex-wrap:wrap; gap:6px;">${comps}</div></div>` : ""}
+        ${reqs ? `<div class="sub-box"><div class="sub-title"><span>Screened JD Requirements</span></div><ol class="questions-list">${reqs}</ol></div>` : ""}
+        <div class="sub-box">
+          <div class="sub-title"><span>Match Rationale</span><button class="btn btn-ghost btn-sm" onclick="skipJob(${j.id})">Skip Role</button></div>
+          <div style="font-size:12.5px; color:var(--text-secondary);">${esc(j.match_rationale)}</div>
+        </div>
+        <div class="sub-box">
+          <div class="sub-title"><span>Quick Cold Outreach</span><button class="btn btn-amber btn-sm" onclick="quickDraftOutreach(${j.id})">✨ Generate &amp; Queue MCP</button></div>
+          <div id="newOutreachBox" style="font-size:12px; color:var(--text-muted);">Generate a tailored cold email &amp; LinkedIn note before or right after applying.</div>
+        </div>
+      `;
+    }
+
+    async function quickDraftOutreach(jobId) {
+      const o = await api(`/api/outreach/generate/${jobId}`, { method: "POST", body: JSON.stringify({}) });
+      await api(`/api/outreach/${o.id}/queue-mcp`, { method: "POST" });
+      toast("Outreach drafted & queued for Gmail MCP!");
+      document.getElementById("newOutreachBox").innerHTML = `<pre class="code-box" style="color:#e4e4e7;">Subject: ${esc(o.subject)}\n\n${esc(o.body)}</pre>`;
+      await refreshStatsAndProfile();
+    }
+
+    // TAB 2: APPLIED & INTERVIEWS (Master-Detail Split)
+    async function loadAppliedJobs() {
+      const q = document.getElementById("globalSearch").value.trim();
+      const params = new URLSearchParams({ bucket: "applied" });
+      if (appliedStatusFilter !== "ALL") params.set("status", appliedStatusFilter);
+      if (followUpFilter !== "ALL") params.set("followed_up", followUpFilter);
+      if (q) params.set("q", q);
+
+      const rows = applyLocalClientFilters(await api(`/api/jobs?${params.toString()}`));
+      appliedJobsCache = rows;
+      if (!rows.some(r => r.id === selectedAppliedJobId)) {
+        selectedAppliedJobId = rows.length ? rows[0].id : null;
+      }
+
+      const listEl = document.getElementById("appliedJobsList");
+      listEl.innerHTML = rows.length
+        ? rows.map(j => renderJobRow(j, j.id === selectedAppliedJobId, "applied")).join("")
+        : `<div class="empty-state">No applied roles match your filters. Mark a job applied in <strong>New Jobs</strong> or click <strong>+ Add Job</strong>.</div>`;
+
+      await renderAppliedInspector();
+    }
+
+    async function selectAppliedJob(id) {
+      selectedAppliedJobId = id;
+      document.getElementById("appliedJobsList").innerHTML = appliedJobsCache.map(j => renderJobRow(j, j.id === id, "applied")).join("");
+      await renderAppliedInspector();
+    }
+
+    async function renderAppliedInspector() {
+      const pane = document.getElementById("appliedInspector");
+      const j = appliedJobsCache.find(x => x.id === selectedAppliedJobId);
+      if (!j) {
+        pane.innerHTML = `<div class="empty-state">Select an applied application on the left to manage follow-ups, comments, and round-wise interview questions.</div>`;
+        return;
+      }
+      const posted = formatPostedMeta(j);
+
+      pane.innerHTML = `
+        <div class="inspector-head">
+          <div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+              ${j.is_dream_company ? `<span class="tag tag-amber">★ Dream</span>` : ""}
+              <span class="tag tag-indigo">${esc(j.status)}</span>
+              ${j.followed_up ? `<span class="tag tag-emerald">✓ Followed Up (${esc(j.follow_up_source || "MANUAL")})</span>` : `<span class="tag">Awaiting Reply</span>`}
+              <span class="tag ${posted.tagCls} mono" title="Posted on ${esc(posted.exactDate)}">🕒 ${esc(posted.label)}</span>
+            </div>
+            <h2 style="margin:0; font-size:17px;">${esc(j.title)}</h2>
+            <div style="font-size:13px; color:var(--text-secondary); margin-top:2px;">${esc(j.company)} · ${esc(j.work_model)} · ${esc(j.location)}</div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <a href="${esc(j.apply_url)}" target="_blank" class="btn btn-sm">Apply ↗</a>
+            <button class="btn btn-danger btn-sm" onclick="deleteJobRow(${j.id})">Delete</button>
+          </div>
+        </div>
+
+        <div class="pill-group">
+          <button class="pill-opt ${activeInspectorPane === "followup" ? "active" : ""}" onclick="switchInspectorPane('followup')">Follow-Up &amp; Comments</button>
+          <button class="pill-opt ${activeInspectorPane === "interviews" ? "active" : ""}" onclick="switchInspectorPane('interviews')">
+            Rounds <span id="wsRoundBadge" class="mono" style="color:#fcd34d;">${j.round_count || 0}</span>
+          </button>
+          <button class="pill-opt ${activeInspectorPane === "outreach" ? "active" : ""}" onclick="switchInspectorPane('outreach')">Cold Outreach &amp; MCP</button>
+        </div>
+
+        <div id="ins-followup" class="${activeInspectorPane === "followup" ? "" : "hidden"}">
+          <div class="sub-box">
+            <label class="switch-row" style="margin-bottom:12px;" onclick="document.getElementById('wsFollowSwitch').classList.toggle('on')">
+              <span><strong>Got Followed Up</strong> (Manual or Gmail MCP Sync)</span>
+              <span id="wsFollowSwitch" class="switch ${j.followed_up ? "on" : ""}"></span>
+            </label>
+            <div class="field">
+              <label>Stage</label>
+              <select id="wsStatusSelect">
+                ${ALL_STATUSES.map(st => `<option value="${st}" ${st === j.status ? "selected" : ""}>${st}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label>Follow-Up Comments / Gmail Reply Summary</label>
+              <textarea id="wsFollowNotes" rows="3" placeholder="Recruiter message, scheduling link, feedback...">${esc(j.follow_up_notes || "")}</textarea>
+            </div>
+            <div class="field">
+              <label>Application Notes</label>
+              <textarea id="wsNotes" rows="2" placeholder="Referral details, date applied, notes...">${esc(j.notes || "")}</textarea>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="saveInspectorMeta(${j.id})">Save Follow-Up &amp; Comments</button>
+          </div>
+        </div>
+
+        <div id="ins-interviews" class="${activeInspectorPane === "interviews" ? "" : "hidden"}">
+          <div class="sub-box">
+            <div class="sub-title">
+              <span>Round-Wise Experience (1-to-Many)</span>
+              <button class="btn btn-primary btn-sm" onclick="openRoundForm(${j.id})">+ Add Round</button>
+            </div>
+            <div id="interviewTimeline"></div>
+          </div>
+
+          <div id="roundFormBox" class="sub-box hidden">
+            <div class="sub-title">
+              <span id="roundFormTitle">Add Interview Round</span>
+              <button class="btn btn-ghost btn-sm" onclick="closeRoundForm()">Cancel</button>
+            </div>
+            <div class="grid-3">
+              <div class="field"><label>Round #</label><input id="rNumber" type="number" min="1" /></div>
+              <div class="field"><label>Round Name</label><input id="rName" placeholder="e.g. Backend Coding" /></div>
+              <div class="field">
+                <label>Type</label>
+                <select id="rType"><option>OA / Screening</option><option>Coding / DSA</option><option>Backend / Architecture</option><option>System Design (HLD/LLD)</option><option>Hiring Manager</option><option>HR / Culture</option></select>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="field"><label>Date</label><input id="rDate" type="date" /></div>
+              <div class="field"><label>Difficulty</label><select id="rDiff"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></div>
+              <div class="field"><label>Outcome</label><select id="rOutcome"><option>Pending</option><option>Cleared</option><option>Rejected</option><option>On Hold</option></select></div>
+            </div>
+            <div class="field"><label>Interviewer Info</label><input id="rInterviewer" placeholder="e.g. Staff Engineer" /></div>
+            <div class="field">
+              <label style="display:flex; justify-content:space-between; align-items:center;">
+                <span>Questions Asked</span>
+                <button type="button" class="btn btn-sm" onclick="addQuestionInput('')">+ Add Question</button>
+              </label>
+              <div id="questionsInputs"></div>
+            </div>
+            <div class="field"><label>Experience Notes</label><textarea id="rExperience" rows="3" placeholder="What went well, topics probed, feedback..."></textarea></div>
+            <button class="btn btn-primary btn-sm" onclick="submitInterviewRound(${j.id})">Save Round to PostgreSQL</button>
+          </div>
+        </div>
+
+        <div id="ins-outreach" class="${activeInspectorPane === "outreach" ? "" : "hidden"}">
+          <div class="sub-box">
+            <div class="sub-title">
+              <span>Cold Outreach &amp; Gmail MCP</span>
+              <button class="btn btn-amber btn-sm" onclick="generateOutreachInInspector(${j.id})">✨ Auto-Draft</button>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Recipient Name</label><input id="outName" placeholder="Hiring Manager" /></div>
+              <div class="field"><label>Role</label><input id="outRole" value="Engineering Manager" /></div>
+            </div>
+            <div class="field"><label>Recipient Email</label><input id="outEmail" placeholder="lead@company.com" /></div>
+            <div class="field"><label>Subject</label><input id="outSubject" /></div>
+            <div class="field"><label>Body</label><textarea id="outBody" rows="5"></textarea></div>
+            <div class="field"><label>LinkedIn Note (&le; 300 chars)</label><textarea id="outLinkedin" rows="2"></textarea></div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              <button class="btn btn-primary btn-sm" onclick="saveOutreachInInspector(${j.id}, 'DRAFT')">Save Draft</button>
+              <button class="btn btn-amber btn-sm" onclick="saveOutreachInInspector(${j.id}, 'QUEUED_MCP')">Queue Gmail MCP</button>
+              <button class="btn btn-emerald btn-sm" onclick="pushInspectorGmailDraft(${j.id})">[Gmail]/Drafts</button>
+              <button class="btn btn-sm" onclick="sendInspectorSmtp(${j.id})">Send SMTP</button>
+            </div>
+            <details style="margin-top:10px;">
+              <summary style="cursor:pointer; font-size:12px; color:var(--text-secondary);">Gmail MCP JSON Payload</summary>
+              <pre id="wsMcpPreview" class="code-box">{}</pre>
+            </details>
+          </div>
+        </div>
+      `;
+
+      await Promise.all([loadInterviewRounds(j.id), loadInspectorOutreach(j.id)]);
+    }
+
+    function switchInspectorPane(pane) {
+      activeInspectorPane = pane;
+      renderAppliedInspector();
+    }
+
+    async function saveInspectorMeta(jobId) {
+      const followed_up = document.getElementById("wsFollowSwitch").classList.contains("on");
+      const status = document.getElementById("wsStatusSelect").value;
+      const follow_up_notes = document.getElementById("wsFollowNotes").value;
+      const notes = document.getElementById("wsNotes").value;
+      await api(`/api/jobs/${jobId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status, followed_up, follow_up_notes, notes, follow_up_source: "MANUAL" }),
+      });
+      toast("Saved follow-up & comments");
+      await Promise.all([loadAppliedJobs(), refreshStatsAndProfile()]);
+    }
+
+    async function markApplied(jobId) {
+      await api(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify({ status: "APPLIED" }) });
+      selectedAppliedJobId = jobId;
+      toast("Moved to Applied & Interviews");
+      await Promise.all([loadNewJobs(), refreshStatsAndProfile()]);
+    }
+
+    async function skipJob(jobId) {
+      await api(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify({ status: "SKIPPED" }) });
+      toast("Marked SKIPPED");
+      await Promise.all([loadNewJobs(), refreshStatsAndProfile()]);
+    }
+
+    async function deleteJobRow(jobId) {
+      if (!confirm("Delete this application and its linked interview rounds?")) return;
+      await api(`/api/jobs/${jobId}`, { method: "DELETE" });
+      toast("Deleted");
+      await Promise.all([loadAppliedJobs(), loadNewJobs(), refreshStatsAndProfile()]);
+    }
+
+    async function quickToggleFollowUp(jobId, nextVal) {
+      await api(`/api/jobs/${jobId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ followed_up: nextVal, follow_up_source: "MANUAL", status: nextVal ? "REPLIED" : undefined }),
+      });
+      toast(nextVal ? "Marked Followed Up" : "Follow-up cleared");
+      await Promise.all([loadAppliedJobs(), refreshStatsAndProfile()]);
+    }
+
+    // Interview Rounds (1:N)
+    async function loadInterviewRounds(appId) {
+      const rounds = await api(`/api/applications/${appId}/interviews`);
+      const badge = document.getElementById("wsRoundBadge");
+      if (badge) badge.textContent = rounds.length;
+      const tl = document.getElementById("interviewTimeline");
+      if (!tl) return;
+      if (!rounds.length) {
+        tl.innerHTML = `<div class="empty-state" style="padding:20px;">No rounds recorded yet. Click <strong>+ Add Round</strong> to log questions asked &amp; takeaways.</div>`;
+        return;
+      }
+      tl.innerHTML = `<div class="timeline">` + rounds.map(r => {
+        const outcomeCls = r.outcome === "Cleared" ? "tag-emerald" : r.outcome === "Rejected" ? "tag-rose" : "tag-amber";
+        const qs = (r.questions_asked || []).map(q => `<li>${esc(q)}</li>`).join("");
+        return `
+          <div class="round-node">
+            <div class="round-badge">R${r.round_number}</div>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:600; font-size:13.5px;">${esc(r.round_name)}</div>
+                <div style="font-size:11.5px; color:var(--text-muted);">${esc(r.round_type)} ${r.interview_date ? `· ${esc(r.interview_date)}` : ""} ${r.interviewer_info ? `· ${esc(r.interviewer_info)}` : ""}</div>
+              </div>
+              <div style="display:flex; gap:5px; align-items:center;">
+                <span class="tag">${esc(r.difficulty)}</span>
+                <span class="tag ${outcomeCls}">${esc(r.outcome)}</span>
+                <button class="btn btn-ghost btn-sm" onclick='openRoundForm(${appId}, ${JSON.stringify(r).replace(/'/g, "&#39;")})'>Edit</button>
+                <button class="btn btn-ghost btn-sm" style="color:#fda4af;" onclick="deleteRound(${appId}, ${r.id})">✕</button>
+              </div>
+            </div>
+            ${qs ? `<ol class="questions-list">${qs}</ol>` : ""}
+            ${r.experience_notes ? `<div style="font-size:12px; color:var(--text-secondary); margin-top:6px; border-top:1px solid var(--border); padding-top:6px;">${esc(r.experience_notes)}</div>` : ""}
+          </div>
+        `;
+      }).join("") + `</div>`;
+    }
+
+    function openRoundForm(appId, existing = null) {
+      editingRoundId = existing ? existing.id : null;
+      document.getElementById("roundFormTitle").textContent = existing ? `Edit Round ${existing.round_number}` : "Add Interview Round";
+      document.getElementById("rNumber").value = existing ? existing.round_number : (Number(document.getElementById("wsRoundBadge")?.textContent || 0) + 1);
+      document.getElementById("rName").value = existing ? existing.round_name : "";
+      document.getElementById("rType").value = existing ? existing.round_type : "Coding / DSA";
+      document.getElementById("rDate").value = existing ? existing.interview_date : "";
+      document.getElementById("rDiff").value = existing ? existing.difficulty : "Medium";
+      document.getElementById("rOutcome").value = existing ? existing.outcome : "Pending";
+      document.getElementById("rInterviewer").value = existing ? existing.interviewer_info : "";
+      document.getElementById("rExperience").value = existing ? existing.experience_notes : "";
+      const qWrap = document.getElementById("questionsInputs");
+      qWrap.innerHTML = "";
+      (existing?.questions_asked?.length ? existing.questions_asked : [""]).forEach(q => addQuestionInput(q));
+      document.getElementById("roundFormBox").classList.remove("hidden");
+    }
+
+    function closeRoundForm() {
+      editingRoundId = null;
+      document.getElementById("roundFormBox").classList.add("hidden");
+    }
+
+    function addQuestionInput(val = "") {
+      const wrap = document.getElementById("questionsInputs");
+      const row = document.createElement("div");
+      row.className = "q-input-row";
+      row.innerHTML = `<input class="r-q-input" placeholder="Question or system design prompt..." value="${esc(val)}" />
+        <button type="button" class="btn btn-ghost btn-sm" onclick="this.parentElement.remove()">✕</button>`;
+      wrap.appendChild(row);
+    }
+
+    async function submitInterviewRound(appId) {
+      const round_name = document.getElementById("rName").value.trim();
+      if (!round_name) return toast("Round name is required", true);
+      const payload = {
+        round_number: Number(document.getElementById("rNumber").value || 1),
+        round_name,
+        round_type: document.getElementById("rType").value,
+        interview_date: document.getElementById("rDate").value,
+        difficulty: document.getElementById("rDiff").value,
+        outcome: document.getElementById("rOutcome").value,
+        interviewer_info: document.getElementById("rInterviewer").value.trim(),
+        questions_asked: Array.from(document.querySelectorAll(".r-q-input")).map(i => i.value.trim()).filter(Boolean),
+        experience_notes: document.getElementById("rExperience").value.trim(),
+      };
+      if (editingRoundId) {
+        await api(`/api/interviews/${editingRoundId}`, { method: "PATCH", body: JSON.stringify(payload) });
+        toast("Round updated");
+      } else {
+        await api(`/api/applications/${appId}/interviews`, { method: "POST", body: JSON.stringify(payload) });
+        toast("Round saved to PostgreSQL");
+      }
+      closeRoundForm();
+      await Promise.all([loadAppliedJobs(), refreshStatsAndProfile()]);
+    }
+
+    async function deleteRound(appId, roundId) {
+      if (!confirm("Delete this interview round?")) return;
+      await api(`/api/interviews/${roundId}`, { method: "DELETE" });
+      toast("Round deleted");
+      await Promise.all([loadAppliedJobs(), refreshStatsAndProfile()]);
+    }
+
+    // Inspector Cold Outreach
+    async function loadInspectorOutreach(jobId) {
+      const list = await api(`/api/outreach?job_id=${jobId}`);
+      if (list.length) {
+        fillInspectorOutreach(list[0]);
+      } else {
+        activeOutreachId = null;
+      }
+    }
+    function fillInspectorOutreach(o) {
+      activeOutreachId = o.id;
+      if (!document.getElementById("outSubject")) return;
+      document.getElementById("outName").value = o.recipient_name || "";
+      document.getElementById("outRole").value = o.recipient_role || "Engineering Manager";
+      document.getElementById("outEmail").value = o.recipient_email || "";
+      document.getElementById("outSubject").value = o.subject || "";
+      document.getElementById("outBody").value = o.body || "";
+      document.getElementById("outLinkedin").value = o.linkedin_note || "";
+      document.getElementById("wsMcpPreview").textContent = JSON.stringify(o.mcp_payload || {}, null, 2);
+    }
+    async function generateOutreachInInspector(jobId) {
+      const o = await api(`/api/outreach/generate/${jobId}`, {
+        method: "POST",
+        body: JSON.stringify({
+          recipient_name: document.getElementById("outName").value,
+          recipient_role: document.getElementById("outRole").value,
+          recipient_email: document.getElementById("outEmail").value,
+        }),
+      });
+      fillInspectorOutreach(o);
+      toast("Generated outreach draft");
+      await refreshStatsAndProfile();
+    }
+    async function saveOutreachInInspector(jobId, status) {
+      const saved = await api("/api/outreach", {
+        method: "POST",
+        body: JSON.stringify({
+          id: activeOutreachId, job_id: jobId,
+          recipient_name: document.getElementById("outName").value,
+          recipient_role: document.getElementById("outRole").value,
+          recipient_email: document.getElementById("outEmail").value,
+          channel: status === "QUEUED_MCP" ? "GMAIL_MCP" : "GMAIL_DRAFT_IMAP",
+          subject: document.getElementById("outSubject").value,
+          body: document.getElementById("outBody").value,
+          linkedin_note: document.getElementById("outLinkedin").value,
+          status,
+        }),
+      });
+      fillInspectorOutreach(saved);
+      if (status === "QUEUED_MCP") {
+        fillInspectorOutreach(await api(`/api/outreach/${saved.id}/queue-mcp`, { method: "POST" }));
+        toast("Queued for Gmail MCP");
+      } else {
+        toast("Draft saved");
+      }
+      await refreshStatsAndProfile();
+      return saved;
+    }
+    async function pushInspectorGmailDraft(jobId) {
+      const saved = await saveOutreachInInspector(jobId, "DRAFT");
+      try {
+        fillInspectorOutreach(await api(`/api/outreach/${saved.id}/gmail-draft`, { method: "POST" }));
+        toast("Pushed to [Gmail]/Drafts");
+      } catch (e) { toast(e.message, true); }
+    }
+    async function sendInspectorSmtp(jobId) {
+      const to = document.getElementById("outEmail").value.trim();
+      if (!confirm(`Send email via SMTP to "${to}"?`)) return;
+      const saved = await saveOutreachInInspector(jobId, "DRAFT");
+      try {
+        fillInspectorOutreach(await api(`/api/outreach/${saved.id}/send-smtp`, { method: "POST" }));
+        toast("Sent via SMTP");
+        await refreshStatsAndProfile();
+      } catch (e) { toast(e.message, true); }
+    }
+
+    // Live Scan + Modals
+    async function runLiveScan() {
+      const btn = document.getElementById("scanBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Scanning...";
+      try {
+        const res = await api("/api/scan", { method: "POST", body: JSON.stringify({ send_digest: false }) });
+        toast(`Stored ${res.matched_count} verified 1–3 YOE SDE jobs`);
+        await Promise.all([loadNewJobs(), loadAppliedJobs(), refreshStatsAndProfile()]);
+      } catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; btn.textContent = "⚡ Scan Live Jobs"; }
+    }
+    function openAddJobModal() {
+      const dp = document.getElementById("addDatePosted");
+      if (dp && !dp.value) dp.value = new Date().toISOString().slice(0, 10);
+      document.getElementById("addJobOverlay").classList.add("open");
+    }
+    function closeAddJobModal() { document.getElementById("addJobOverlay").classList.remove("open"); }
+    async function submitNewJob() {
+      const company = document.getElementById("addCompany").value.trim();
+      const title = document.getElementById("addTitle").value.trim();
+      const apply_url = document.getElementById("addUrl").value.trim();
+      if (!company || !title || !apply_url) return toast("Company, Title, and URL are required", true);
+      const status = document.getElementById("addStatus").value;
+      const date_posted = document.getElementById("addDatePosted").value.trim();
+      await api("/api/jobs", {
+        method: "POST",
+        body: JSON.stringify({
+          company, title, status, apply_url, date_posted,
+          location: document.getElementById("addLocation").value.trim() || "Bengaluru",
+          work_model: document.getElementById("addModel").value,
+          tech_stack: document.getElementById("addTech").value.split(",").map(s => s.trim()).filter(Boolean),
+          is_dream_company: document.getElementById("addDreamSwitch").classList.contains("on"),
+        }),
+      });
+      closeAddJobModal();
+      toast("Saved to PostgreSQL");
+      await Promise.all([loadNewJobs(), loadAppliedJobs(), refreshStatsAndProfile()]);
+    }
+    function openGmailSyncModal() {
+      document.getElementById("imapSyncResult").classList.add("hidden");
+      document.getElementById("gmailSyncOverlay").classList.add("open");
+    }
+    function closeGmailSyncModal() { document.getElementById("gmailSyncOverlay").classList.remove("open"); }
+    function copyMcpSyncPrompt() {
+      navigator.clipboard.writeText(document.getElementById("mcpSyncPrompt").textContent);
+      toast("Copied Gmail MCP sync prompt");
+    }
+    async function runImapFollowupSync() {
+      const btn = document.getElementById("imapSyncBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Checking INBOX...";
+      try {
+        const res = await api("/api/gmail-sync/imap", { method: "POST" });
+        const box = document.getElementById("imapSyncResult");
+        box.classList.remove("hidden");
+        box.innerHTML = `<div class="followup-preview">Checked ${res.checked_targets} applied roles · Matched ${res.matched_count} follow-up emails.</div>`;
+        toast(`Updated ${res.matched_count} follow-ups from Gmail`);
+        await Promise.all([loadAppliedJobs(), refreshStatsAndProfile()]);
+      } catch (e) { toast(e.message, true); }
+      finally { btn.disabled = false; btn.textContent = "Run Built-in IMAP Inbox Check"; }
+    }
+
+    // TAB 3: CONFIG STUDIO (Interactive Tag Chip Editors + 2-Line Dream Cards)
+    function initChipEditor(containerId, values) {
+      chipStores[containerId] = [...(values || [])];
+      renderChipEditor(containerId);
+    }
+    function renderChipEditor(containerId) {
+      const box = document.getElementById(containerId);
+      const vals = chipStores[containerId] || [];
+      box.innerHTML = "";
+      vals.forEach((v, idx) => {
+        const chip = document.createElement("span");
+        chip.className = "edit-chip";
+        chip.innerHTML = `<span>${esc(v)}</span><button type="button" onclick="removeEditChip('${containerId}', ${idx})">×</button>`;
+        box.appendChild(chip);
+      });
+      const inp = document.createElement("input");
+      inp.placeholder = "Type & press Enter...";
+      inp.onkeydown = e => {
+        if (e.key === "Enter" || e.key === ",") {
+          e.preventDefault();
+          const val = inp.value.replace(/,/g, "").trim();
+          if (val && !chipStores[containerId].includes(val)) {
+            chipStores[containerId].push(val);
+            renderChipEditor(containerId);
+          } else {
+            inp.value = "";
+          }
+        } else if (e.key === "Backspace" && !inp.value && chipStores[containerId].length) {
+          chipStores[containerId].pop();
+          renderChipEditor(containerId);
+        }
+      };
+      box.appendChild(inp);
+    }
+    function removeEditChip(containerId, idx) {
+      chipStores[containerId].splice(idx, 1);
+      renderChipEditor(containerId);
+    }
+
+    function switchConfigPane(pane, btn) {
+      activeCfgPane = pane;
+      document.querySelectorAll(".cfg-sub-btn").forEach(b => b.classList.toggle("active", b === btn));
+      ["dream", "criteria", "sources", "profile", "raw"].forEach(p => {
+        document.getElementById(`cfg-pane-${p}`).classList.toggle("hidden", p !== pane);
+      });
+    }
+
+    async function loadConfigEditor() {
+      loadedConfig = await api("/api/config");
+      const sc = loadedConfig.search_criteria || {};
+      const pr = loadedConfig.candidate_profile || {};
+
+      const dcs = loadedConfig.dream_companies || [];
+      document.getElementById("cfgDreamCount").textContent = dcs.length;
+      const box = document.getElementById("dreamCompaniesContainer");
+      box.innerHTML = "";
+      dcs.forEach(dc => addDreamCompanyRow(dc));
+
+      document.getElementById("cfgMinYoe").value = sc.min_experience_years ?? 1;
+      document.getElementById("cfgMaxYoe").value = sc.max_experience_years ?? 3;
+      document.getElementById("cfgRecency").value = sc.max_recency_days ?? 14;
+      initChipEditor("chipLocations", sc.target_locations || []);
+      initChipEditor("chipAllowedModels", sc.allowed_work_models || []);
+      initChipEditor("chipExcludedModels", sc.excluded_work_models || []);
+      initChipEditor("chipLangs", sc.primary_languages || []);
+      initChipEditor("chipTechs", sc.core_technologies || []);
+      document.getElementById("cfgSpecs").value = (sc.specializations || []).join("\n");
+      initChipEditor("chipExcludedTitles", sc.excluded_title_keywords || []);
+
+      document.getElementById("jobSourcesToggles").innerHTML = Object.entries(loadedConfig.job_sources || {}).map(([k, v]) => `
+        <div class="source-card">
+          <span style="font-size:12.5px; text-transform:capitalize;">${esc(k.replace(/^enable_/, "").replace(/_/g, " "))}</span>
+          <span id="src-${k}" class="switch ${v ? "on" : ""}" data-src-key="${esc(k)}" onclick="this.classList.toggle('on')"></span>
+        </div>
+      `).join("");
+
+      document.getElementById("cfgProfName").value = pr.full_name || "";
+      document.getElementById("cfgProfYoe").value = pr.years_of_experience || "";
+      document.getElementById("cfgProfHeadline").value = pr.headline || "";
+      document.getElementById("cfgProfEmail").value = pr.email || "";
+      document.getElementById("cfgProfLoc").value = pr.location || "";
+      document.getElementById("cfgProfGithub").value = pr.github_url || "";
+      document.getElementById("cfgProfLinkedin").value = pr.linkedin_url || "";
+      document.getElementById("cfgProfHighlights").value = (pr.key_highlights || []).join("\n");
+
+      document.getElementById("rawConfigJson").value = JSON.stringify(loadedConfig, null, 2);
+    }
+
+    function addDreamCompanyRow(dc = {}) {
+      const box = document.getElementById("dreamCompaniesContainer");
+      const item = document.createElement("div");
+      item.className = "dream-item";
+      item.innerHTML = `
+        <div class="dream-top">
+          <input class="dc-name" placeholder="Company name" value="${esc(dc.name || "")}" />
+          <select class="dc-provider">
+            ${["ashby", "greenhouse", "lever", "direct"].map(p => `<option value="${p}" ${dc.ats_provider === p ? "selected" : ""}>${p}</option>`).join("")}
+          </select>
+          <input class="dc-slug" placeholder="ATS slug (e.g. sarvam)" value="${esc(dc.ats_slug || "")}" />
+          <button type="button" class="btn btn-ghost btn-sm" style="width:32px; height:32px; padding:0;" onclick="this.closest('.dream-item').remove()">✕</button>
+        </div>
+        <input class="dc-url" style="width:100%;" placeholder="Direct job board or careers endpoint URL" value="${esc(dc.careers_url || "")}" />
+      `;
+      box.appendChild(item);
+    }
+
+    async function saveConfigFromUi() {
+      try {
+        let payload;
+        if (activeCfgPane === "raw") {
+          payload = JSON.parse(document.getElementById("rawConfigJson").value);
+        } else {
+          const dream_companies = Array.from(document.querySelectorAll(".dream-item")).map(r => ({
+            name: r.querySelector(".dc-name").value.trim(),
+            ats_provider: r.querySelector(".dc-provider").value,
+            ats_slug: r.querySelector(".dc-slug").value.trim(),
+            careers_url: r.querySelector(".dc-url").value.trim(),
+          })).filter(d => d.name);
+
+          const job_sources = {};
+          document.querySelectorAll("[data-src-key]").forEach(el => {
+            job_sources[el.dataset.srcKey] = el.classList.contains("on");
+          });
+
+          payload = {
+            dream_companies,
+            job_sources,
+            search_criteria: {
+              ...(loadedConfig.search_criteria || {}),
+              target_locations: chipStores["chipLocations"] || [],
+              allowed_work_models: chipStores["chipAllowedModels"] || [],
+              excluded_work_models: chipStores["chipExcludedModels"] || [],
+              min_experience_years: Number(document.getElementById("cfgMinYoe").value || 1),
+              max_experience_years: Number(document.getElementById("cfgMaxYoe").value || 3),
+              max_recency_days: Number(document.getElementById("cfgRecency").value || 14),
+              primary_languages: chipStores["chipLangs"] || [],
+              core_technologies: chipStores["chipTechs"] || [],
+              specializations: document.getElementById("cfgSpecs").value.split("\n").map(s => s.trim()).filter(Boolean),
+              excluded_title_keywords: chipStores["chipExcludedTitles"] || [],
+            },
+            candidate_profile: {
+              full_name: document.getElementById("cfgProfName").value.trim(),
+              years_of_experience: document.getElementById("cfgProfYoe").value.trim(),
+              headline: document.getElementById("cfgProfHeadline").value.trim(),
+              email: document.getElementById("cfgProfEmail").value.trim(),
+              location: document.getElementById("cfgProfLoc").value.trim(),
+              github_url: document.getElementById("cfgProfGithub").value.trim(),
+              linkedin_url: document.getElementById("cfgProfLinkedin").value.trim(),
+              key_highlights: document.getElementById("cfgProfHighlights").value.split("\n").map(s => s.trim()).filter(Boolean),
+            },
+          };
+        }
+
+        await api("/api/config", { method: "PUT", body: JSON.stringify(payload) });
+        toast("Saved config.json cleanly");
+        await Promise.all([loadConfigEditor(), refreshStatsAndProfile()]);
+      } catch (e) { toast(e.message, true); }
+    }
+
+    (async () => {
+      await refreshStatsAndProfile();
+      await loadNewJobs();
+    })();
+  </script>
+</body>
+</html>

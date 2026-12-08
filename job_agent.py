@@ -124,7 +124,11 @@ class JobFilterAgent:
             self.config = json.load(f)
         
         self.criteria = self.config.get("search_criteria", {})
-        self.email_cfg = self.config.get("email_settings", {})
+        try:
+            from db import get_email_settings
+            self.email_cfg = get_email_settings(self.config_path)
+        except Exception:
+            self.email_cfg = self.config.get("email_settings", {})
         self.specializations = self.criteria.get("specializations", [])
         self.target_roles = self.criteria.get("target_roles", ["Backend Engineer", "Software Engineer"])
         self.primary_languages = self.criteria.get("primary_languages", ["Python", "Rust", "Go"])
@@ -166,6 +170,40 @@ class JobFilterAgent:
 
         self.dream_company_names = [dc["name"].lower() for dc in self.dream_companies if dc.get("name")]
         print(f"[AGENT] Loaded {len(self.dream_companies)} Dream Companies for priority tracking: {', '.join([dc['name'] for dc in self.dream_companies[:6]])}{'...' if len(self.dream_companies) > 6 else ''}")
+
+    def _normalize_date_posted(self, raw_val: Any) -> str:
+        """Normalizes a date object, ISO string, or Unix epoch (s/ms) into YYYY-MM-DD."""
+        today = datetime.now().strftime('%Y-%m-%d')
+        if raw_val is None:
+            return today
+        if hasattr(raw_val, 'strftime'):
+            try:
+                formatted = raw_val.strftime('%Y-%m-%d')
+                if formatted and formatted.lower() not in ('nat', 'nan', 'none'):
+                    return formatted
+            except Exception:
+                return today
+        if isinstance(raw_val, (int, float)):
+            try:
+                if raw_val != raw_val:  # NaN check
+                    return today
+                ts = raw_val / 1000.0 if raw_val > 1e12 else float(raw_val)
+                if ts > 0:
+                    return datetime.fromtimestamp(ts).strftime('%Y-%m-%d')
+            except Exception:
+                return today
+        raw_str = str(raw_val).strip()
+        if not raw_str or raw_str.lower() in ('none', 'nan', 'nat', 'null'):
+            return today
+        if raw_str.isdigit():
+            try:
+                ts = int(raw_str)
+                ts_sec = ts / 1000.0 if ts > 1e12 else float(ts)
+                return datetime.fromtimestamp(ts_sec).strftime('%Y-%m-%d')
+            except Exception:
+                return today
+        m = re.search(r'(\d{4}-\d{2}-\d{2})', raw_str)
+        return m.group(1) if m else today
 
     def _extract_yoe_requirement(self, text: str) -> Optional[Tuple[int, int, str]]:
         """
@@ -402,11 +440,13 @@ class JobFilterAgent:
         # 1. Attempt JobSpy ingestion for LinkedIn with full JD description scraping
         if HAS_JOBSPY:
             try:
+                hours_old = max(1, int(self.criteria.get("max_recency_days", 14)) * 24)
                 df = scrape_jobs(
                     site_name=["linkedin"],
                     search_term=primary_role,
                     location=f"{loc}, India",
                     results_wanted=10,
+                    hours_old=hours_old,
                     fetch_description=True
                 )
                 if df is not None and not df.empty:
@@ -416,6 +456,7 @@ class JobFilterAgent:
                         raw_loc = str(row.get('location', loc)).strip()
                         url = str(row.get('job_url', '')).strip()
                         desc = str(row.get('description', '')).strip()
+                        posted_str = self._normalize_date_posted(row.get('date_posted'))
                         
                         if not title or not url or self._is_excluded_role(title):
                             continue
@@ -435,7 +476,7 @@ class JobFilterAgent:
                             title=title,
                             location=loc,
                             work_model="Hybrid" if "hybrid" in raw_loc.lower() else "Remote" if "remote" in raw_loc.lower() else "On-site",
-                            date_posted=datetime.now().strftime('%Y-%m-%d'),
+                            date_posted=posted_str,
                             tech_stack=stack,
                             specializations=specs,
                             experience_range="1-3 YOE",
@@ -481,6 +522,8 @@ class JobFilterAgent:
                         
                         link_match = re.search(r'<a class="base-card__full-link[^"]*"[^>]*href="([^"]+)"', it)
                         link = link_match.group(1).split('?')[0].strip() if link_match else ""
+                        time_match = re.search(r'<time[^>]*datetime="([^"]+)"', it)
+                        posted_str = self._normalize_date_posted(time_match.group(1) if time_match else None)
                         
                         if not title or not link or self._is_excluded_role(title):
                             continue
@@ -499,7 +542,7 @@ class JobFilterAgent:
                             title=title,
                             location=loc,
                             work_model="Hybrid",
-                            date_posted=datetime.now().strftime('%Y-%m-%d'),
+                            date_posted=posted_str,
                             tech_stack=stack,
                             specializations=specs,
                             experience_range="1-3 YOE",
@@ -534,12 +577,14 @@ class JobFilterAgent:
         loc = self.target_locations[0] if self.target_locations else "Bengaluru"
         
         try:
+            hours_old = max(1, int(self.criteria.get("max_recency_days", 14)) * 24)
             df = scrape_jobs(
                 site_name=["indeed"],
                 search_term=primary_role,
                 location=f"{loc}, India",
                 country_indeed='India',
                 results_wanted=10,
+                hours_old=hours_old,
                 fetch_description=True
             )
             if df is not None and not df.empty:
@@ -549,6 +594,7 @@ class JobFilterAgent:
                     raw_loc = str(row.get('location', loc)).strip()
                     url = str(row.get('job_url', '')).strip()
                     desc = str(row.get('description', '')).strip()
+                    posted_str = self._normalize_date_posted(row.get('date_posted'))
                     
                     if not title or not url or self._is_excluded_role(title):
                         continue
@@ -568,7 +614,7 @@ class JobFilterAgent:
                         title=title,
                         location=loc,
                         work_model="Hybrid" if "hybrid" in raw_loc.lower() else "Remote" if "remote" in raw_loc.lower() else "On-site",
-                        date_posted=datetime.now().strftime('%Y-%m-%d'),
+                        date_posted=posted_str,
                         tech_stack=stack,
                         specializations=specs,
                         experience_range="1-3 YOE",
@@ -614,6 +660,7 @@ class JobFilterAgent:
                     url = str(row.get('job_url', '')).strip()
                     desc = str(row.get('description', '')).strip()
                     exp_range = str(row.get('experience_range', '')).strip()
+                    posted_str = self._normalize_date_posted(row.get('date_posted'))
                     
                     if not title or not url or self._is_excluded_role(title):
                         continue
@@ -633,7 +680,7 @@ class JobFilterAgent:
                         title=title,
                         location=loc,
                         work_model="Hybrid" if "hybrid" in raw_loc.lower() else "Remote" if "remote" in raw_loc.lower() else "On-site",
-                        date_posted=datetime.now().strftime('%Y-%m-%d'),
+                        date_posted=posted_str,
                         tech_stack=stack,
                         specializations=specs,
                         experience_range=exp_range or "1-3 YOE",
@@ -692,13 +739,14 @@ class JobFilterAgent:
                                     specs = self._extract_matching_specs(full_text)
                                     sde_info = self._generate_sde_rationale(title, comp_name, stack, specs, f"Greenhouse ATS ({comp_name})")
                                     reqs = self._extract_key_requirements_from_jd(clean_desc)
+                                    posted_str = self._normalize_date_posted(j.get("updated_at") or j.get("first_published"))
 
                                     postings.append(JobPosting(
                                         company=comp_name,
                                         title=title,
                                         location=loc_clean,
                                         work_model=work_model,
-                                        date_posted=datetime.now().strftime('%Y-%m-%d'),
+                                        date_posted=posted_str,
                                         tech_stack=stack,
                                         specializations=specs,
                                         experience_range="1-3 YOE",
@@ -742,13 +790,14 @@ class JobFilterAgent:
                                     specs = self._extract_matching_specs(full_text)
                                     sde_info = self._generate_sde_rationale(title, comp_name, stack, specs, f"Ashby ATS ({comp_name})")
                                     reqs = self._extract_key_requirements_from_jd(clean_desc)
+                                    posted_str = self._normalize_date_posted(j.get("publishedAt") or j.get("updatedAt"))
 
                                     postings.append(JobPosting(
                                         company=comp_name,
                                         title=title,
                                         location=loc_clean,
                                         work_model=work_model,
-                                        date_posted=datetime.now().strftime('%Y-%m-%d'),
+                                        date_posted=posted_str,
                                         tech_stack=stack,
                                         specializations=specs,
                                         experience_range="1-3 YOE",
@@ -789,13 +838,14 @@ class JobFilterAgent:
                                     specs = self._extract_matching_specs(full_text)
                                     sde_info = self._generate_sde_rationale(title, comp_name, stack, specs, f"Lever ATS ({comp_name})")
                                     reqs = self._extract_key_requirements_from_jd(desc)
+                                    posted_str = self._normalize_date_posted(j.get("createdAt"))
 
                                     postings.append(JobPosting(
                                         company=comp_name,
                                         title=title,
                                         location=loc or "Bengaluru",
                                         work_model=work_model,
-                                        date_posted=datetime.now().strftime('%Y-%m-%d'),
+                                        date_posted=posted_str,
                                         tech_stack=stack,
                                         specializations=specs,
                                         experience_range="1-3 YOE",
@@ -840,13 +890,14 @@ class JobFilterAgent:
                         is_dream = self._is_dream_company(company)
                         sde_info = self._generate_sde_rationale(title, company, matched_stack, matched_specs, "Arbeitnow API")
                         reqs = self._extract_key_requirements_from_jd(clean_desc)
+                        posted_str = self._normalize_date_posted(item.get('created_at'))
                         
                         postings.append(JobPosting(
                             company=company,
                             title=title,
                             location=location or "Bengaluru",
                             work_model=work_model,
-                            date_posted=datetime.now().strftime('%Y-%m-%d'),
+                            date_posted=posted_str,
                             tech_stack=matched_stack,
                             specializations=matched_specs,
                             experience_range="1-3 YOE",
@@ -887,13 +938,14 @@ class JobFilterAgent:
                     is_dream = self._is_dream_company(company)
                     sde_info = self._generate_sde_rationale(title, company, matched_stack, matched_specs, "Remotive Developer API")
                     reqs = self._extract_key_requirements_from_jd(clean_desc)
+                    posted_str = self._normalize_date_posted(j.get('publication_date'))
                     
                     postings.append(JobPosting(
                         company=company,
                         title=title,
                         location=location if location else "Remote",
                         work_model="Remote",
-                        date_posted=datetime.now().strftime('%Y-%m-%d'),
+                        date_posted=posted_str,
                         tech_stack=matched_stack,
                         specializations=matched_specs,
                         experience_range="1-3 YOE",
@@ -934,13 +986,14 @@ class JobFilterAgent:
                         matched_stack = self._extract_matching_stack(title)
                         matched_specs = self._extract_matching_specs(title)
                         sde_info = self._generate_sde_rationale(title, company, matched_stack, matched_specs, "HackerNews YC Jobs")
+                        posted_str = self._normalize_date_posted(item.get('time'))
                         
                         postings.append(JobPosting(
                             company=company[:30],
                             title=title,
                             location="Bengaluru / Remote",
                             work_model="Hybrid",
-                            date_posted=datetime.now().strftime('%Y-%m-%d'),
+                            date_posted=posted_str,
                             tech_stack=matched_stack,
                             specializations=matched_specs,
                             experience_range="1-3 YOE",
@@ -1570,7 +1623,7 @@ class JobFilterAgent:
         """
         return html_template
 
-    def send_email(self, html_content: str, text_content: str):
+    def send_email(self, html_content: str, text_content: str, matches_count: Optional[int] = None):
         """Dispatches email via SMTP if enabled in config."""
         if not self.email_cfg.get("enable_smtp", False):
             print("[INFO] SMTP is disabled in configuration. Skipping email dispatch.")
@@ -1582,7 +1635,8 @@ class JobFilterAgent:
         host = self.email_cfg.get("smtp_server")
         port = self.email_cfg.get("smtp_port", 587)
 
-        matches_count = len(self.filter_jobs())
+        if matches_count is None:
+            matches_count = len(self.filter_jobs())
         msg = MIMEMultipart("alternative")
         msg["Subject"] = f"Job Matches Digest: {matches_count} SDE (1-3 YOE Screened) Roles"
         msg["From"] = sender
@@ -1601,10 +1655,18 @@ class JobFilterAgent:
         except Exception as e:
             print(f"[ERROR] Failed to send email: {e}")
 
-    def run(self):
+    def run(self, send_digest: bool = True, persist_db: bool = True) -> List[JobPosting]:
         print("[AGENT] Evaluating live job listings across multi-stream sources...")
         matches = self.filter_jobs()
         print(f"[AGENT] Successfully matched {len(matches)} target job postings.")
+
+        if persist_db:
+            try:
+                from db import upsert_job_postings
+                saved = upsert_job_postings(matches, config_path=self.config_path)
+                print(f"[DB] Stored/updated {saved} matched postings in local PostgreSQL.")
+            except Exception as db_err:
+                print(f"[DB] Skipped PostgreSQL persistence: {db_err}")
 
         html_content = self.generate_html_email(matches)
         
@@ -1640,8 +1702,11 @@ class JobFilterAgent:
         print("="*50)
 
         # Send via email if SMTP is configured
-        text_summary = "\n".join([f"{'[DREAM COMPANY] ' if m.is_dream_company else ''}{m.company} - {m.title} ({m.work_model} - {m.location} | {m.verified_yoe}): {m.apply_url}" for m in matches])
-        self.send_email(html_content, text_summary)
+        if send_digest:
+            text_summary = "\n".join([f"{'[DREAM COMPANY] ' if m.is_dream_company else ''}{m.company} - {m.title} ({m.work_model} - {m.location} | {m.verified_yoe}): {m.apply_url}" for m in matches])
+            self.send_email(html_content, text_summary, matches_count=len(matches))
+
+        return matches
 
 
 def parse_config_arg() -> str:

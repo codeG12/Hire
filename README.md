@@ -54,8 +54,12 @@ The agent dynamically aggregates from verified developer job boards and direct A
 ---
 
 ## 📁 Repository Structure
-- [job_agent.py](file:///d:/Repositories/Hire/job_agent.py) - Main automated filter & multi-stream email dispatcher agent.
-- [config.json](file:///d:/Repositories/Hire/config.json) - **Primary Configuration**: 1-3 YOE Backend & Data Infrastructure profile with Dream Companies, SDE requirements, and multi-stream toggles.
+- [job_agent.py](file:///d:/Repositories/Hire/job_agent.py) - Main automated filter, JD screener, Postgres persister & email digest dispatcher.
+- [db.py](file:///d:/Repositories/Hire/db.py) - Local PostgreSQL 17 persistence layer (`hire_agent` DB with `job_applications`, `cold_outreach`, and one-to-many `interview_experiences` linked by `application_id`).
+- [outreach_service.py](file:///d:/Repositories/Hire/outreach_service.py) - Cold email & LinkedIn note generator, Gmail IMAP Drafts/INBOX sync, SMTP sender, and Gmail MCP payload builder.
+- [app.py](file:///d:/Repositories/Hire/app.py) - FastAPI backend & REST/MCP sync API serving the 3-tab dark studio Web UI.
+- [static/index.html](file:///d:/Repositories/Hire/static/index.html) - Dark-mode 3-tab workspace (`New Jobs`, `Applied & Interviews`, `Config`) with follow-up tracking and round-wise interview timeline.
+- [config.json](file:///d:/Repositories/Hire/config.json) - **Primary Configuration**: 1-3 YOE Backend & Data Infrastructure profile, PostgreSQL settings, candidate profile, and SMTP settings.
 - `job_matches_email.html` - Formatted responsive HTML email output preview for `config.json`.
 - [config_AIML.json](file:///d:/Repositories/Hire/config_AIML.json) - *(Experimental Sandbox)* AI/ML & LLM Platform engineering test profile.
 - [config_rust_systems.json](file:///d:/Repositories/Hire/config_rust_systems.json) - *(Experimental Sandbox)* Rust & High-Throughput systems test profile.
@@ -64,8 +68,17 @@ The agent dynamically aggregates from verified developer job boards and direct A
 
 ## 🚀 Execution
 
-### Single Primary Run (Default):
-Running without arguments runs your primary configuration (`config.json`) exclusively:
+### 1. Launch the Web UI & PostgreSQL Pipeline Studio:
+```bash
+python app.py
+```
+Then open `http://127.0.0.1:8000` in your browser:
+- **Tab 1 — `New Jobs`**: Review screened 1–3 YOE SDE roles, run live scans (`Scan Live Jobs`), apply directly, or draft cold outreach.
+- **Tab 2 — `Applied & Interviews`**: Track applied roles, filter by follow-up status, sync replies via **Gmail MCP** (`/api/gmail-sync/targets` + `/api/applications/{id}/followup`) or IMAP, toggle follow-ups/comments, and record **round-wise interview questions & experiences** (`interview_experiences` table, 1-to-many linked by `application_id`).
+- **Tab 3 — `Config`**: Edit `config.json` (Dream Companies, search criteria, stream sources, candidate profile, PostgreSQL & Gmail settings) directly in the UI.
+
+### 2. Run CLI Scan Only (Default Config):
+Running without arguments runs your primary configuration (`config.json`) exclusively and persists matches to PostgreSQL:
 ```bash
 python job_agent.py
 ```
