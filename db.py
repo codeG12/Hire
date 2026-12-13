@@ -20,6 +20,7 @@ import psycopg2.extras
 from psycopg2 import sql
 
 NEW_JOB_STATUSES = ("DISCOVERED", "TAILORED", "SKIPPED")
+ACTIVE_NEW_STATUSES = ("DISCOVERED", "TAILORED")
 APPLIED_JOB_STATUSES = (
     "APPLIED",
     "OUTREACH_DRAFTED",
@@ -117,6 +118,38 @@ def get_email_settings(config_path: str = "config.json") -> Dict[str, Any]:
         "recipient_email": os.environ.get("GMAIL_RECIPIENT_EMAIL") or os.environ.get("SMTP_RECIPIENT_EMAIL") or em_cfg.get("recipient_email", ""),
         "enable_smtp": enable_smtp,
     }
+
+
+def get_paused_company_names(config_path: str = "config.json") -> List[str]:
+    """Returns lowercase names of paused Dream Companies from config.json."""
+    cfg = load_config(config_path)
+    return [
+        dc["name"].strip().lower()
+        for dc in (cfg.get("dream_companies") or [])
+        if isinstance(dc, dict) and dc.get("paused") and str(dc.get("name", "")).strip()
+    ]
+
+
+def get_blocked_company_names(config_path: str = "config.json") -> List[str]:
+    """Returns lowercase names of blocked companies from search_criteria.blocked_companies."""
+    cfg = load_config(config_path)
+    blocked = (cfg.get("search_criteria") or {}).get("blocked_companies") or []
+    return [str(name).strip().lower() for name in blocked if str(name).strip()]
+
+
+def get_hidden_new_company_names(config_path: str = "config.json") -> List[str]:
+    """Combines paused Dream Companies and explicitly blocked companies."""
+    return list(dict.fromkeys(get_paused_company_names(config_path) + get_blocked_company_names(config_path)))
+
+
+def _company_matches_paused(company: str, paused_names: List[str]) -> bool:
+    if not company or not paused_names:
+        return False
+    comp_clean = company.strip().lower()
+    return any(
+        p == comp_clean or (len(p) >= 3 and len(comp_clean) >= 3 and (p in comp_clean or comp_clean in p))
+        for p in paused_names
+    )
 
 
 def _connect(db_cfg: Dict[str, Any], dbname_override: Optional[str] = None):
@@ -217,6 +250,7 @@ def ensure_database_and_tables(config_path: str = "config.json") -> Dict[str, An
             "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS gmail_thread_id TEXT DEFAULT '';",
             "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS last_follow_up_at TIMESTAMPTZ;",
             "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS applied_at TIMESTAMPTZ;",
+            "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS skip_reason TEXT DEFAULT '';",
         ):
             cur.execute(sql.SQL(alter_stmt).format(jobs_tbl=jobs_tbl))
 
@@ -393,8 +427,12 @@ def list_jobs(
     params: List[Any] = []
 
     if bucket == "new":
-        clauses.append(sql.SQL("j.status = ANY(%s)"))
-        params.append(list(NEW_JOB_STATUSES))
+        if status and status != "ALL":
+            clauses.append(sql.SQL("j.status = ANY(%s)"))
+            params.append(list(NEW_JOB_STATUSES))
+        else:
+            clauses.append(sql.SQL("j.status = ANY(%s)"))
+            params.append(list(ACTIVE_NEW_STATUSES))
     elif bucket == "applied":
         clauses.append(sql.SQL("j.status = ANY(%s)"))
         params.append(list(APPLIED_JOB_STATUSES))
@@ -445,7 +483,12 @@ def list_jobs(
 
     with get_cursor(config_path) as (_, cur, _):
         cur.execute(query, params)
-        return [dict(r) for r in cur.fetchall()]
+        rows = [dict(r) for r in cur.fetchall()]
+    if bucket == "new" and status != "SKIPPED":
+        hidden_names = get_hidden_new_company_names(config_path)
+        if hidden_names:
+            rows = [r for r in rows if not _company_matches_paused(r.get("company", ""), hidden_names)]
+    return rows
 
 
 def get_job(job_id: int, config_path: str = "config.json") -> Optional[Dict[str, Any]]:
@@ -545,6 +588,7 @@ def update_job(
     follow_up_notes: Optional[str] = None,
     follow_up_source: Optional[str] = None,
     gmail_thread_id: Optional[str] = None,
+    skip_reason: Optional[str] = None,
     config_path: str = "config.json",
 ) -> Optional[Dict[str, Any]]:
     """Updates application status, comments, or follow-up tracking fields."""
@@ -585,6 +629,10 @@ def update_job(
     if gmail_thread_id is not None:
         updates.append(sql.SQL("gmail_thread_id = %s"))
         params.append(gmail_thread_id)
+
+    if skip_reason is not None:
+        updates.append(sql.SQL("skip_reason = %s"))
+        params.append(skip_reason)
 
     params.append(job_id)
     query = sql.SQL("UPDATE {jobs_tbl} SET {sets} WHERE id = %s RETURNING *;").format(
@@ -802,7 +850,12 @@ def list_outreach(
 
     with get_cursor(config_path) as (_, cur, _):
         cur.execute(query, params)
-        return [dict(r) for r in cur.fetchall()]
+        rows = [dict(r) for r in cur.fetchall()]
+    if bucket == "new" and status != "SKIPPED":
+        hidden_names = get_hidden_new_company_names(config_path)
+        if hidden_names:
+            rows = [r for r in rows if not _company_matches_paused(r.get("company", ""), hidden_names)]
+    return rows
 
 
 def get_outreach(outreach_id: int, config_path: str = "config.json") -> Optional[Dict[str, Any]]:
@@ -994,6 +1047,72 @@ def get_gmail_sync_targets(config_path: str = "config.json") -> List[Dict[str, A
     return targets
 
 
+_FEEDBACK_STOPWORDS = {
+    "engineer", "engineering", "developer", "software", "backend", "systems",
+    "system", "data", "platform", "india", "bengaluru", "bangalore", "chennai",
+    "hyderabad", "coimbatore", "remote", "hybrid", "onsite", "senior", "junior",
+    "lead", "staff", "associate", "full", "stack", "level", "sde1", "sde2",
+}
+
+
+def get_feedback_signals(config_path: str = "config.json") -> Dict[str, Any]:
+    """Derives negative feedback signals from SKIPPED & APPLIED job_applications rows."""
+    db_cfg = ensure_database_and_tables(config_path)
+    jobs_tbl = sql.Identifier(db_cfg["jobs_table"])
+
+    skip_or_applied_keys = set()
+    skipped_company_counts: Dict[str, int] = {}
+    skipped_token_counts: Dict[str, int] = {}
+    applied_tokens = set()
+    skipped_tech_counts: Dict[str, int] = {}
+    applied_techs = set()
+
+    with get_cursor(config_path) as (_, cur, _):
+        cur.execute(
+            sql.SQL(
+                "SELECT company, title, status, tech_stack, skip_reason FROM {jobs_tbl} WHERE status = ANY(%s);"
+            ).format(jobs_tbl=jobs_tbl),
+            (["SKIPPED", *APPLIED_JOB_STATUSES],),
+        )
+        rows = cur.fetchall()
+
+    for r in rows:
+        comp = (r.get("company") or "").strip().lower()
+        title = (r.get("title") or "").strip().lower()
+        status = r.get("status") or ""
+        reason = (r.get("skip_reason") or "").strip().lower()
+        techs = [str(t).strip().lower() for t in (r.get("tech_stack") or []) if str(t).strip()]
+        tokens = [tok for tok in re.findall(r"[a-z0-9]+", title) if len(tok) >= 4 and tok not in _FEEDBACK_STOPWORDS]
+
+        if comp and title:
+            skip_or_applied_keys.add(f"{comp}:{title}")
+
+        if status == "SKIPPED":
+            if comp:
+                skipped_company_counts[comp] = skipped_company_counts.get(comp, 0) + 1
+            for tok in set(tokens):
+                skipped_token_counts[tok] = skipped_token_counts.get(tok, 0) + 1
+            weight = 2 if "stack" in reason else 1
+            for t in set(techs):
+                skipped_tech_counts[t] = skipped_tech_counts.get(t, 0) + weight
+        else:
+            applied_tokens.update(tokens)
+            applied_techs.update(techs)
+
+    disliked_title_tokens = {
+        tok for tok, cnt in skipped_token_counts.items() if cnt >= 2 and tok not in applied_tokens
+    }
+    disliked_techs = {
+        tech for tech, cnt in skipped_tech_counts.items() if cnt >= 3 and tech not in applied_techs
+    }
+    return {
+        "skip_or_applied_keys": skip_or_applied_keys,
+        "skipped_company_counts": skipped_company_counts,
+        "disliked_title_tokens": disliked_title_tokens,
+        "disliked_techs": disliked_techs,
+    }
+
+
 def get_pipeline_stats(config_path: str = "config.json") -> Dict[str, Any]:
     """Returns summary metrics across all 3 PostgreSQL tables."""
     db_cfg = ensure_database_and_tables(config_path)
@@ -1008,6 +1127,7 @@ def get_pipeline_stats(config_path: str = "config.json") -> Dict[str, Any]:
                 SELECT
                     COUNT(*) AS total_jobs,
                     COUNT(*) FILTER (WHERE status = ANY(%s)) AS new_jobs,
+                    COUNT(*) FILTER (WHERE status = 'SKIPPED') AS skipped_jobs,
                     COUNT(*) FILTER (WHERE status = ANY(%s)) AS applied_jobs,
                     COUNT(*) FILTER (WHERE is_dream_company) AS dream_jobs,
                     COUNT(*) FILTER (WHERE followed_up) AS followed_up_jobs,
@@ -1016,9 +1136,20 @@ def get_pipeline_stats(config_path: str = "config.json") -> Dict[str, Any]:
                 FROM {jobs_tbl};
                 """
             ).format(jobs_tbl=jobs_tbl),
-            (list(NEW_JOB_STATUSES), list(APPLIED_JOB_STATUSES)),
+            (list(ACTIVE_NEW_STATUSES), list(APPLIED_JOB_STATUSES)),
         )
         job_stats = dict(cur.fetchone())
+
+        hidden_names = get_hidden_new_company_names(config_path)
+        if hidden_names:
+            cur.execute(
+                sql.SQL("SELECT company FROM {jobs_tbl} WHERE status = ANY(%s);").format(jobs_tbl=jobs_tbl),
+                (list(ACTIVE_NEW_STATUSES),),
+            )
+            active_new_count = sum(
+                1 for row in cur.fetchall() if not _company_matches_paused(row.get("company", ""), hidden_names)
+            )
+            job_stats["new_jobs"] = active_new_count
 
         cur.execute(
             sql.SQL(

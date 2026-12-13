@@ -51,6 +51,13 @@ class JobUpdateRequest(BaseModel):
     follow_up_notes: Optional[str] = None
     follow_up_source: Optional[str] = None
     gmail_thread_id: Optional[str] = None
+    skip_reason: Optional[str] = None
+
+
+class JobFeedbackRequest(BaseModel):
+    reason: str = ""
+    block_company: bool = False
+    exclude_keyword: str = ""
 
 
 class FollowUpPayload(BaseModel):
@@ -209,6 +216,7 @@ def update_job(job_id: int, req: JobUpdateRequest) -> Dict[str, Any]:
             follow_up_notes=req.follow_up_notes,
             follow_up_source=req.follow_up_source,
             gmail_thread_id=req.gmail_thread_id,
+            skip_reason=req.skip_reason,
             config_path=CONFIG_PATH,
         )
     except ValueError as err:
@@ -216,6 +224,50 @@ def update_job(job_id: int, req: JobUpdateRequest) -> Dict[str, Any]:
     if not updated:
         raise HTTPException(status_code=404, detail="Job application not found.")
     return db.get_job(job_id, config_path=CONFIG_PATH) or updated
+
+
+@app.post("/api/jobs/{job_id}/feedback")
+def submit_job_feedback(job_id: int, req: JobFeedbackRequest) -> Dict[str, Any]:
+    """Records negative feedback on a role (skip reason, block company, or exclude title keyword)."""
+    job = db.get_job(job_id, config_path=CONFIG_PATH)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job application not found.")
+
+    updated = db.update_job(
+        job_id,
+        status="SKIPPED",
+        skip_reason=req.reason.strip() or ("Blocked Company" if req.block_company else "Skipped"),
+        config_path=CONFIG_PATH,
+    )
+
+    cfg = db.load_config(CONFIG_PATH)
+    sc = cfg.setdefault("search_criteria", {})
+    changed_cfg = False
+
+    if req.block_company and job.get("company"):
+        comp = job["company"].strip()
+        blocked = sc.get("blocked_companies") or []
+        if not any(str(b).strip().lower() == comp.lower() for b in blocked):
+            blocked.append(comp)
+            sc["blocked_companies"] = blocked
+            changed_cfg = True
+
+    kw = req.exclude_keyword.strip().lower()
+    if kw:
+        excluded = sc.get("excluded_title_keywords") or []
+        if not any(str(k).strip().lower() == kw for k in excluded):
+            excluded.append(kw)
+            sc["excluded_title_keywords"] = excluded
+            changed_cfg = True
+
+    if changed_cfg:
+        db.save_config(cfg, CONFIG_PATH)
+
+    return {
+        "ok": True,
+        "job": db.get_job(job_id, config_path=CONFIG_PATH) or updated,
+        "config_updated": changed_cfg,
+    }
 
 
 @app.delete("/api/jobs/{job_id}")

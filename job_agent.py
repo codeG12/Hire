@@ -136,6 +136,15 @@ class JobFilterAgent:
         self.target_locations = self.criteria.get("target_locations", ["Bengaluru", "Chennai", "Coimbatore", "Hyderabad"])
         self.min_yoe = self.criteria.get("min_experience_years", 1)
         self.max_yoe = self.criteria.get("max_experience_years", 3)
+        self.blocked_companies = [
+            str(c).strip().lower() for c in self.criteria.get("blocked_companies", []) if str(c).strip()
+        ]
+        self.max_dream_matches = max(0, int(self.criteria.get("max_dream_matches", 4)))
+        self.max_portal_matches = max(0, int(self.criteria.get("max_portal_matches", 3)))
+        self.max_total_matches = max(
+            1, int(self.criteria.get("max_total_matches", max(1, self.max_dream_matches + self.max_portal_matches)))
+        )
+        self.top_sort_by = str(self.criteria.get("top_sort_by", "balanced")).strip().lower()
 
         # Parse Stream Toggles (Strictly no news scraping)
         self.job_sources = self.config.get("job_sources", {
@@ -151,25 +160,34 @@ class JobFilterAgent:
 
         # Parse Dream Companies field (supports 'dream_companies' or 'DreamCompanies')
         raw_dream = self.config.get("dream_companies") or self.config.get("DreamCompanies") or []
-        self.dream_companies: List[Dict[str, str]] = []
+        self.dream_companies: List[Dict[str, Any]] = []
         for item in raw_dream:
             if isinstance(item, str):
                 self.dream_companies.append({
                     "name": item.strip(),
                     "careers_url": "",
                     "ats_provider": "direct",
-                    "ats_slug": item.lower().replace(" ", "")
+                    "ats_slug": item.lower().replace(" ", ""),
+                    "paused": False,
                 })
             elif isinstance(item, dict):
                 self.dream_companies.append({
                     "name": item.get("name", "").strip(),
                     "careers_url": item.get("careers_url", "").strip(),
                     "ats_provider": item.get("ats_provider", "direct").strip().lower(),
-                    "ats_slug": item.get("ats_slug", "").strip() or item.get("name", "").lower().replace(" ", "")
+                    "ats_slug": item.get("ats_slug", "").strip() or item.get("name", "").lower().replace(" ", ""),
+                    "paused": bool(item.get("paused", False)),
                 })
 
-        self.dream_company_names = [dc["name"].lower() for dc in self.dream_companies if dc.get("name")]
-        print(f"[AGENT] Loaded {len(self.dream_companies)} Dream Companies for priority tracking: {', '.join([dc['name'] for dc in self.dream_companies[:6]])}{'...' if len(self.dream_companies) > 6 else ''}")
+        active_dreams = [dc for dc in self.dream_companies if dc.get("name") and not dc.get("paused")]
+        paused_dreams = [dc for dc in self.dream_companies if dc.get("name") and dc.get("paused")]
+        self.dream_company_names = [dc["name"].lower() for dc in active_dreams]
+        self.paused_dream_names = [dc["name"].lower() for dc in paused_dreams]
+        print(
+            f"[AGENT] Loaded {len(active_dreams)} active Dream Companies"
+            f"{f' ({len(paused_dreams)} paused)' if paused_dreams else ''}: "
+            f"{', '.join([dc['name'] for dc in active_dreams[:6]])}{'...' if len(active_dreams) > 6 else ''}"
+        )
 
     def _normalize_date_posted(self, raw_val: Any) -> str:
         """Normalizes a date object, ISO string, or Unix epoch (s/ms) into YYYY-MM-DD."""
@@ -343,8 +361,26 @@ class JobFilterAgent:
         comp_clean = company_name.lower().strip()
         return any(dc_name in comp_clean or comp_clean in dc_name for dc_name in self.dream_company_names)
 
+    @staticmethod
+    def _matches_company_list(company_name: str, names: List[str]) -> bool:
+        if not company_name or not names:
+            return False
+        comp_clean = company_name.lower().strip()
+        return any(
+            name == comp_clean or (len(name) >= 3 and len(comp_clean) >= 3 and (name in comp_clean or comp_clean in name))
+            for name in names
+        )
+
+    def _is_paused_company(self, company_name: str) -> bool:
+        return self._matches_company_list(company_name, self.paused_dream_names)
+
+    def _is_blocked_company(self, company_name: str) -> bool:
+        return self._matches_company_list(company_name, self.blocked_companies)
+
     def _get_dream_company_url(self, company_name: str) -> str:
         for dc in self.dream_companies:
+            if dc.get("paused"):
+                continue
             if dc["name"].lower() in company_name.lower() or company_name.lower() in dc["name"].lower():
                 if dc.get("careers_url"):
                     return dc["careers_url"]
@@ -707,6 +743,8 @@ class JobFilterAgent:
         headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
         
         for dc in self.dream_companies:
+            if dc.get("paused"):
+                continue
             provider = dc.get("ats_provider", "direct")
             slug = dc.get("ats_slug", "")
             comp_name = dc.get("name", "Dream Company")
@@ -1228,6 +1266,8 @@ class JobFilterAgent:
             ]
 
         for c in candidates:
+            if self._is_paused_company(c["company"]):
+                continue
             is_dream = self._is_dream_company(c["company"])
             direct_job_url = c.get("apply_url") or self._get_dream_company_url(c["company"])
             postings.append(JobPosting(
@@ -1253,6 +1293,10 @@ class JobFilterAgent:
 
     def validate_posting(self, posting: JobPosting) -> bool:
         """Applies strict business logic filters against loaded config criteria and JD analysis."""
+        # 0. Skip paused Dream Companies and blocked companies across all streams
+        if self._is_paused_company(posting.company) or self._is_blocked_company(posting.company):
+            return False
+
         # 1. Workplace Policy Filter
         allowed_models = [m.lower() for m in self.criteria.get("allowed_work_models", [])]
         excluded_models = [m.lower() for m in self.criteria.get("excluded_work_models", [])]
@@ -1316,8 +1360,8 @@ class JobFilterAgent:
 
         return True
 
-    def calculate_match_score(self, posting: JobPosting) -> float:
-        """Scores job posting relevance based on Specializations & Tech Stack overlap."""
+    def calculate_match_score(self, posting: JobPosting, feedback: Optional[Dict[str, Any]] = None) -> float:
+        """Scores job posting relevance based on Specializations & Tech Stack overlap, adjusted by feedback."""
         score = 0.0
         posting_techs = [t.lower() for t in posting.tech_stack]
         
@@ -1339,6 +1383,32 @@ class JobFilterAgent:
         # Dream Company Boost (+25.0 to enforce priority tiering)
         if posting.is_dream_company:
             score += 25.0
+
+        # Negative Feedback Loop: down-rank patterns from previously skipped roles
+        if feedback:
+            penalties = []
+            comp_clean = posting.company.lower().strip()
+            comp_skips = (feedback.get("skipped_company_counts") or {}).get(comp_clean, 0)
+            if comp_skips >= 2:
+                score -= 16.0
+                penalties.append(f"company skipped {comp_skips}x (-16)")
+            elif comp_skips == 1:
+                score -= 8.0
+                penalties.append("previously skipped company (-8)")
+
+            title_tokens = set(re.findall(r"[a-z0-9]+", posting.title.lower()))
+            bad_tokens = sorted(title_tokens & set(feedback.get("disliked_title_tokens") or ()))
+            if bad_tokens:
+                score -= 5.0 * len(bad_tokens)
+                penalties.append(f"disliked title tokens: {', '.join(bad_tokens[:3])} (-{5 * len(bad_tokens)})")
+
+            bad_techs = sorted(set(posting_techs) & set(feedback.get("disliked_techs") or ()))
+            if bad_techs:
+                score -= 3.0 * len(bad_techs)
+                penalties.append(f"disliked stack: {', '.join(bad_techs[:2])} (-{3 * len(bad_techs)})")
+
+            if penalties and "[Feedback:" not in posting.match_rationale:
+                posting.match_rationale = f"{posting.match_rationale} [Feedback: {'; '.join(penalties)}]"
                 
         return score
 
@@ -1358,9 +1428,17 @@ class JobFilterAgent:
 
     def filter_jobs(self) -> List[JobPosting]:
         """
-        Executes strict filtering, deduplication, and guarantees Dream Companies 
-        receive priority ranking ahead of all other matches.
+        Executes strict filtering, feedback avoidance, deduplication, and configurable
+        Dream/Portal top-card limits.
         """
+        feedback: Dict[str, Any] = {}
+        try:
+            from db import get_feedback_signals
+            feedback = get_feedback_signals(self.config_path)
+        except Exception:
+            feedback = {}
+
+        skip_or_applied_keys = set(feedback.get("skip_or_applied_keys") or ())
         raw_postings = self.fetch_active_postings()
         
         # Retrofit dream company detection on all postings without clobbering direct requisition links
@@ -1371,36 +1449,54 @@ class JobFilterAgent:
                     custom_url = self._get_dream_company_url(p.company)
                     if custom_url:
                         p.apply_url = custom_url
-            p.match_score = self.calculate_match_score(p)
+            p.match_score = self.calculate_match_score(p, feedback=feedback)
 
         valid_postings = [p for p in raw_postings if self.validate_posting(p)]
         
-        # Deduplicate by company & normalized title
+        # Deduplicate by company & normalized title and skip previously SKIPPED/APPLIED jobs
         seen = set()
         deduped = []
+        skipped_filtered = 0
         for p in valid_postings:
             key = f"{p.company.lower().strip()}:{p.title.lower().strip()}"
+            if key in skip_or_applied_keys:
+                skipped_filtered += 1
+                continue
             if key not in seen:
                 seen.add(key)
                 deduped.append(p)
 
-        # STRICT PRIORITY TIERING:
-        # Tier 1: Dream Companies (ranked by match score)
-        # Tier 2: Other Verified Source matches (ranked by match score)
+        if skipped_filtered:
+            print(f"[FEEDBACK] Excluded {skipped_filtered} already SKIPPED/APPLIED posting(s) before top-card selection.")
+
+        # Configurable Priority Tiering & Ranking
         dream_postings = [p for p in deduped if p.is_dream_company]
         other_postings = [p for p in deduped if not p.is_dream_company]
 
-        dream_postings.sort(key=lambda p: p.match_score, reverse=True)
-        other_postings.sort(key=lambda p: p.match_score, reverse=True)
+        dream_postings.sort(key=lambda p: (p.match_score, p.date_posted), reverse=True)
+        other_postings.sort(key=lambda p: (p.match_score, p.date_posted), reverse=True)
 
         print(f"[AGENT] Filtering Result: {len(dream_postings)} Dream Company matches, {len(other_postings)} verified source matches.")
 
-        # Top balanced digest: prioritize Dream Companies first, then remaining top openings
-        top_matches = dream_postings[:4] + other_postings[:3]
-        if len(top_matches) < 5:
-            top_matches = (dream_postings + other_postings)[:5]
+        if self.top_sort_by == "score":
+            ranked = sorted(deduped, key=lambda p: (p.match_score, p.date_posted), reverse=True)
+            return ranked[:self.max_total_matches]
+        if self.top_sort_by == "recent":
+            ranked = sorted(deduped, key=lambda p: (p.date_posted, p.match_score), reverse=True)
+            return ranked[:self.max_total_matches]
 
-        return top_matches
+        # Balanced: respect configured Dream & Portal caps, then backfill remaining up to max_total_matches
+        top_matches = dream_postings[:self.max_dream_matches] + other_postings[:self.max_portal_matches]
+        if len(top_matches) < self.max_total_matches:
+            chosen_keys = {f"{p.company.lower().strip()}:{p.title.lower().strip()}" for p in top_matches}
+            leftover = sorted(
+                [p for p in deduped if f"{p.company.lower().strip()}:{p.title.lower().strip()}" not in chosen_keys],
+                key=lambda p: (p.match_score, p.date_posted),
+                reverse=True,
+            )
+            top_matches.extend(leftover[: self.max_total_matches - len(top_matches)])
+
+        return top_matches[:self.max_total_matches]
 
     def generate_html_email(self, matches: List[JobPosting]) -> str:
         """

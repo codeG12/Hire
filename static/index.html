@@ -225,18 +225,27 @@
     @media (max-width: 960px) { .workspace-shell { height: auto; overflow: visible; } }
 
     .workspace-header {
-      padding: 14px 24px; border-bottom: 1px solid var(--border);
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 13px 24px; border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 16px;
       background: rgba(9, 9, 11, 0.72); backdrop-filter: blur(10px);
     }
-    .header-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .header-left { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
     .view-title { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
-    .metrics-inline { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-muted); }
+    .metrics-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: var(--text-muted); }
     .metrics-inline strong { font-family: var(--font-mono); color: var(--text-secondary); font-weight: 600; }
 
-    .header-search { position: relative; width: 280px; max-width: 100%; }
+    .header-actions {
+      display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+      margin-left: auto; flex-shrink: 0;
+    }
+    .header-btns { display: flex; align-items: center; gap: 8px; flex-shrink: 0; white-space: nowrap; }
+    .header-search { position: relative; width: 200px; max-width: 100%; }
     .header-search input { width: 100%; padding-left: 30px; }
     .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 13px; pointer-events: none; }
+    @media (max-width: 820px) {
+      .workspace-header { flex-wrap: wrap; }
+      .header-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
+    }
 
     .workspace-body { flex: 1; overflow-y: auto; padding: 18px 24px 40px; }
     @media (max-width: 960px) { .workspace-body { overflow: visible; } }
@@ -365,8 +374,14 @@
     .dream-item {
       background: var(--bg-surface); border: 1px solid var(--border); border-radius: 9px;
       padding: 10px 12px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 8px;
+      transition: opacity 0.15s ease, border-color 0.15s ease;
     }
-    .dream-top { display: grid; grid-template-columns: 1.2fr 120px 1fr 32px; gap: 8px; align-items: center; }
+    .dream-item.paused { opacity: 0.56; border-style: dashed; border-color: rgba(245, 158, 11, 0.35); }
+    .dream-top { display: grid; grid-template-columns: 1.2fr 120px 1fr auto 32px; gap: 8px; align-items: center; }
+    .btn-pause { min-width: 82px; justify-content: center; }
+    .btn-pause.paused {
+      background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.42); color: #fcd34d;
+    }
     @media (max-width: 680px) { .dream-top { grid-template-columns: 1fr; } }
 
     .tag-editor {
@@ -469,6 +484,11 @@
           </div>
 
           <div class="pref-block" style="margin-top:10px;">
+            <div class="pref-title"><span>Source</span></div>
+            <div id="newSourceChips" class="chip-pool"></div>
+          </div>
+
+          <div class="pref-block" style="margin-top:10px;">
             <div class="pref-title"><span>Work Model</span></div>
             <div class="chip-pool">
               <button class="filter-chip active" data-wm="ALL" onclick="setWorkModelFilter('ALL', this)">All</button>
@@ -554,14 +574,16 @@
             <span>MCP Queue <strong id="mMcp" style="color:#7dd3fc;">0</strong></span>
           </div>
         </div>
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
-          <div id="headerSearchWrap" class="header-search" style="width:230px;">
+        <div class="header-actions">
+          <div id="headerSearchWrap" class="header-search">
             <span class="search-icon">⌕</span>
             <input id="globalSearch" type="text" placeholder="Search company, role..." oninput="reloadActiveTab()" />
           </div>
-          <button class="btn btn-emerald btn-sm" style="height:35px;" onclick="openGmailSyncModal()">✉ Gmail Sync</button>
-          <button class="btn btn-sm" style="height:35px;" onclick="openAddJobModal()">+ Add Job</button>
-          <button id="scanBtn" class="btn btn-primary btn-sm" style="height:35px;" onclick="runLiveScan()">⚡ Scan Live Jobs</button>
+          <div class="header-btns">
+            <button class="btn btn-emerald btn-sm" style="height:35px;" onclick="openGmailSyncModal()">✉ Gmail Sync</button>
+            <button class="btn btn-sm" style="height:35px;" onclick="openAddJobModal()">+ Add Job</button>
+            <button id="scanBtn" class="btn btn-primary btn-sm" style="height:35px;" onclick="runLiveScan()">⚡ Scan Live Jobs</button>
+          </div>
         </div>
       </header>
 
@@ -595,7 +617,7 @@
             <!-- Config Pane: Dream Companies (2-line cards, zero URL truncation) -->
             <div id="cfg-pane-dream" class="sub-box">
               <div class="sub-title">
-                <span>Dream Companies (<span id="cfgDreamCount" class="mono">0</span>)</span>
+                <span>Dream Companies (<span id="cfgDreamCount" class="mono">0</span><span id="cfgDreamPausedNote" class="mono" style="color:#fcd34d;"></span>)</span>
                 <button class="btn btn-sm" onclick="addDreamCompanyRow()">+ Add Company</button>
               </div>
               <div id="dreamCompaniesContainer"></div>
@@ -609,6 +631,22 @@
                 <div class="field"><label>Max YOE</label><input id="cfgMaxYoe" type="number" /></div>
                 <div class="field"><label>Max Recency (Days)</label><input id="cfgRecency" type="number" /></div>
               </div>
+              <div class="sub-title" style="margin-top:12px;"><span>Top Cards Per Scan &amp; Ranking</span></div>
+              <div class="grid-2">
+                <div class="grid-3">
+                  <div class="field"><label>Max Dream Cards</label><input id="cfgMaxDreamCards" type="number" min="0" max="50" /></div>
+                  <div class="field"><label>Max Portal Cards</label><input id="cfgMaxPortalCards" type="number" min="0" max="50" /></div>
+                  <div class="field"><label>Max Total Cards</label><input id="cfgMaxTotalCards" type="number" min="1" max="100" /></div>
+                </div>
+                <div class="field">
+                  <label>Top Card Ranking Mode</label>
+                  <select id="cfgTopSortBy">
+                    <option value="balanced">Balanced (Dream Priority + Portal Caps)</option>
+                    <option value="score">Pure Match Score (Highest First)</option>
+                    <option value="recent">Most Recent Posted First</option>
+                  </select>
+                </div>
+              </div>
               <div class="field"><label>Target Locations (press Enter to add)</label><div id="chipLocations" class="tag-editor"></div></div>
               <div class="grid-2">
                 <div class="field"><label>Allowed Work Models</label><div id="chipAllowedModels" class="tag-editor"></div></div>
@@ -618,6 +656,7 @@
               <div class="field"><label>Core Technologies</label><div id="chipTechs" class="tag-editor"></div></div>
               <div class="field"><label>Specializations (1 per line)</label><textarea id="cfgSpecs" rows="4"></textarea></div>
               <div class="field"><label>Excluded Title Keywords (SRE / Support / Senior)</label><div id="chipExcludedTitles" class="tag-editor"></div></div>
+              <div class="field"><label>Blocked Companies (Auto-Excluded via Feedback)</label><div id="chipBlockedCompanies" class="tag-editor"></div></div>
             </div>
 
             <!-- Config Pane: Job Sources -->
@@ -715,6 +754,7 @@
     const ALL_STATUSES = ["DISCOVERED", "TAILORED", "APPLIED", "OUTREACH_DRAFTED", "OUTREACH_SENT", "REPLIED", "INTERVIEWING", "OFFER", "REJECTED", "SKIPPED"];
     let activeTab = "new";
     let workModelFilter = "ALL";
+    let newSourceFilter = "ALL";
     let newStatusFilter = "ALL";
     let followUpFilter = "ALL";
     let appliedStatusFilter = "ALL";
@@ -825,6 +865,63 @@
       document.getElementById("newDreamSwitch").classList.toggle("on");
       loadNewJobs();
     }
+    const SOURCE_FILTERS = [
+      { key: "ALL", label: "All" },
+      { key: "DREAM", label: "★ Dream" },
+      { key: "ATS", label: "ATS" },
+      { key: "LINKEDIN", label: "LinkedIn" },
+      { key: "NAUKRI", label: "Naukri" },
+      { key: "INDEED", label: "Indeed" },
+      { key: "OTHER", label: "Other" },
+    ];
+
+    function matchesSourceFilter(job, key) {
+      if (!key || key === "ALL") return true;
+      const src = String(job.source || "").toLowerCase();
+      if (key === "DREAM") return Boolean(job.is_dream_company);
+      if (key === "ATS") return src.includes("ats") || src.includes("direct requisition");
+      if (key === "LINKEDIN") return src.includes("linkedin");
+      if (key === "NAUKRI") return src.includes("naukri");
+      if (key === "INDEED") return src.includes("indeed");
+      if (key === "OTHER") {
+        return !src.includes("ats") && !src.includes("direct requisition")
+          && !src.includes("linkedin") && !src.includes("naukri") && !src.includes("indeed");
+      }
+      return true;
+    }
+
+    function shortSourceLabel(source) {
+      const s = String(source || "").trim();
+      const lower = s.toLowerCase();
+      if (lower.includes("linkedin")) return "LinkedIn";
+      if (lower.includes("naukri")) return "Naukri";
+      if (lower.includes("indeed")) return "Indeed";
+      if (lower.includes("greenhouse")) return "Greenhouse";
+      if (lower.includes("ashby")) return "Ashby";
+      if (lower.includes("lever")) return "Lever";
+      if (lower.includes("direct requisition")) return "Direct ATS";
+      if (lower.includes("hackernews")) return "HN YC";
+      if (lower.includes("remotive")) return "Remotive";
+      if (lower.includes("arbeitnow")) return "Arbeitnow";
+      return s || "Direct";
+    }
+
+    function renderSourceChips(rows = []) {
+      const box = document.getElementById("newSourceChips");
+      if (!box) return;
+      box.innerHTML = SOURCE_FILTERS.map(sf => {
+        const count = sf.key === "ALL" ? rows.length : rows.filter(r => matchesSourceFilter(r, sf.key)).length;
+        const active = newSourceFilter === sf.key ? "active" : "";
+        const countHtml = rows.length ? ` <span style="opacity:.7;">${count}</span>` : "";
+        return `<button class="filter-chip ${active}" data-src="${sf.key}" onclick="setNewSourceFilter('${sf.key}')">${sf.label}${countHtml}</button>`;
+      }).join("");
+    }
+
+    function setNewSourceFilter(val) {
+      newSourceFilter = (val !== "ALL" && newSourceFilter === val) ? "ALL" : val;
+      loadNewJobs();
+    }
+
     function setWorkModelFilter(val, btn) {
       workModelFilter = val;
       document.querySelectorAll("[data-wm]").forEach(b => b.classList.toggle("active", b === btn));
@@ -837,6 +934,7 @@
     }
     function resetNewFilters() {
       workModelFilter = "ALL";
+      newSourceFilter = "ALL";
       newStatusFilter = "ALL";
       selectedTechFilter = "";
       document.getElementById("newDreamSwitch").classList.remove("on");
@@ -914,8 +1012,9 @@
       }
     }
 
-    function applyLocalClientFilters(rows) {
+    function applyLocalClientFilters(rows, includeSource = true) {
       return rows.filter(r => {
+        if (activeTab === "new" && includeSource && newSourceFilter !== "ALL" && !matchesSourceFilter(r, newSourceFilter)) return false;
         if (activeTab === "new" && workModelFilter !== "ALL" && r.work_model !== workModelFilter) return false;
         if (selectedTechFilter) {
           const stack = (r.tech_stack || []).map(x => x.toLowerCase());
@@ -954,6 +1053,7 @@
             </div>
             <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
               ${j.is_dream_company ? `<span class="tag tag-amber">★ Dream</span>` : ""}
+              <span class="tag">${esc(shortSourceLabel(j.source))}</span>
               <span class="tag ${statusCls}">${esc(j.status)}</span>
               ${mode === "applied" && j.followed_up ? `<span class="tag tag-emerald">✓ Follow-up</span>` : ""}
               ${mode === "applied" && j.round_count > 0 ? `<span class="tag tag-indigo mono">${j.round_count}R</span>` : ""}
@@ -983,7 +1083,9 @@
       if (dreamOnly) params.set("dream_only", "true");
       if (q) params.set("q", q);
 
-      const rows = applyLocalClientFilters(await api(`/api/jobs?${params.toString()}`));
+      const rawRows = await api(`/api/jobs?${params.toString()}`);
+      renderSourceChips(applyLocalClientFilters(rawRows, false));
+      const rows = applyLocalClientFilters(rawRows, true);
       newJobsCache = rows;
       if (!rows.some(r => r.id === selectedNewJobId)) {
         selectedNewJobId = rows.length ? rows[0].id : null;
@@ -1035,8 +1137,22 @@
         ${comps ? `<div class="sub-box"><div class="sub-title"><span>SDE Competencies</span></div><div style="display:flex; flex-wrap:wrap; gap:6px;">${comps}</div></div>` : ""}
         ${reqs ? `<div class="sub-box"><div class="sub-title"><span>Screened JD Requirements</span></div><ol class="questions-list">${reqs}</ol></div>` : ""}
         <div class="sub-box">
-          <div class="sub-title"><span>Match Rationale</span><button class="btn btn-ghost btn-sm" onclick="skipJob(${j.id})">Skip Role</button></div>
+          <div class="sub-title">
+            <span>Match Rationale</span>
+            ${j.status === "SKIPPED"
+              ? `<button class="btn btn-emerald btn-sm" onclick="restoreJob(${j.id})">↩ Restore to Active</button>`
+              : `<button class="btn btn-ghost btn-sm" onclick="submitJobFeedback(${j.id}, { reason: 'Skipped' })">Skip Role</button>`}
+          </div>
           <div style="font-size:12.5px; color:var(--text-secondary);">${esc(j.match_rationale)}</div>
+          ${j.status === "SKIPPED" && j.skip_reason ? `<div style="margin-top:8px;"><span class="tag tag-rose">Skipped: ${esc(j.skip_reason)}</span></div>` : ""}
+          ${j.status !== "SKIPPED" ? `
+            <div style="margin-top:10px; padding-top:9px; border-top:1px solid var(--border); display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+              <span style="font-size:11px; color:var(--text-muted); margin-right:2px;">Avoid similar:</span>
+              <button class="btn btn-sm" onclick="submitJobFeedback(${j.id}, { reason: 'Wrong Stack' })">Wrong Stack</button>
+              <button class="btn btn-sm" onclick="submitJobFeedback(${j.id}, { reason: 'Wrong Role' })">Wrong Role</button>
+              <button class="btn btn-danger btn-sm" onclick="submitJobFeedback(${j.id}, { reason: 'Blocked Company', block_company: true })">🚫 Block ${esc(j.company)}</button>
+            </div>
+          ` : ""}
         </div>
         <div class="sub-box">
           <div class="sub-title"><span>Quick Cold Outreach</span><button class="btn btn-amber btn-sm" onclick="quickDraftOutreach(${j.id})">✨ Generate &amp; Queue MCP</button></div>
@@ -1237,8 +1353,20 @@
     }
 
     async function skipJob(jobId) {
-      await api(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify({ status: "SKIPPED" }) });
-      toast("Marked SKIPPED");
+      return submitJobFeedback(jobId, { reason: "Skipped" });
+    }
+
+    async function submitJobFeedback(jobId, payload = {}) {
+      const res = await api(`/api/jobs/${jobId}/feedback`, { method: "POST", body: JSON.stringify(payload) });
+      toast(payload.block_company ? "Blocked company & skipped role" : `Feedback saved (${payload.reason || "Skipped"})`);
+      const tasks = [loadNewJobs(), refreshStatsAndProfile()];
+      if (res.config_updated) tasks.push(loadConfigEditor());
+      await Promise.all(tasks);
+    }
+
+    async function restoreJob(jobId) {
+      await api(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify({ status: "DISCOVERED", skip_reason: "" }) });
+      toast("Restored to Active queue");
       await Promise.all([loadNewJobs(), refreshStatsAndProfile()]);
     }
 
@@ -1549,14 +1677,18 @@
       const pr = loadedConfig.candidate_profile || {};
 
       const dcs = loadedConfig.dream_companies || [];
-      document.getElementById("cfgDreamCount").textContent = dcs.length;
       const box = document.getElementById("dreamCompaniesContainer");
       box.innerHTML = "";
       dcs.forEach(dc => addDreamCompanyRow(dc));
+      updateDreamHeaderCount();
 
       document.getElementById("cfgMinYoe").value = sc.min_experience_years ?? 1;
       document.getElementById("cfgMaxYoe").value = sc.max_experience_years ?? 3;
       document.getElementById("cfgRecency").value = sc.max_recency_days ?? 14;
+      document.getElementById("cfgMaxDreamCards").value = sc.max_dream_matches ?? 4;
+      document.getElementById("cfgMaxPortalCards").value = sc.max_portal_matches ?? 3;
+      document.getElementById("cfgMaxTotalCards").value = sc.max_total_matches ?? 7;
+      document.getElementById("cfgTopSortBy").value = sc.top_sort_by || "balanced";
       initChipEditor("chipLocations", sc.target_locations || []);
       initChipEditor("chipAllowedModels", sc.allowed_work_models || []);
       initChipEditor("chipExcludedModels", sc.excluded_work_models || []);
@@ -1564,6 +1696,7 @@
       initChipEditor("chipTechs", sc.core_technologies || []);
       document.getElementById("cfgSpecs").value = (sc.specializations || []).join("\n");
       initChipEditor("chipExcludedTitles", sc.excluded_title_keywords || []);
+      initChipEditor("chipBlockedCompanies", sc.blocked_companies || []);
 
       document.getElementById("jobSourcesToggles").innerHTML = Object.entries(loadedConfig.job_sources || {}).map(([k, v]) => `
         <div class="source-card">
@@ -1584,10 +1717,30 @@
       document.getElementById("rawConfigJson").value = JSON.stringify(loadedConfig, null, 2);
     }
 
+    function updateDreamHeaderCount() {
+      const rows = Array.from(document.querySelectorAll(".dream-item"));
+      const pausedCount = rows.filter(r => r.dataset.paused === "true").length;
+      document.getElementById("cfgDreamCount").textContent = rows.length;
+      const note = document.getElementById("cfgDreamPausedNote");
+      if (note) note.textContent = pausedCount ? ` · ${pausedCount} paused` : "";
+    }
+
+    function collectDreamCompaniesFromUi() {
+      return Array.from(document.querySelectorAll(".dream-item")).map(r => ({
+        name: r.querySelector(".dc-name").value.trim(),
+        ats_provider: r.querySelector(".dc-provider").value,
+        ats_slug: r.querySelector(".dc-slug").value.trim(),
+        careers_url: r.querySelector(".dc-url").value.trim(),
+        paused: r.dataset.paused === "true",
+      })).filter(d => d.name);
+    }
+
     function addDreamCompanyRow(dc = {}) {
       const box = document.getElementById("dreamCompaniesContainer");
+      const isPaused = Boolean(dc.paused);
       const item = document.createElement("div");
-      item.className = "dream-item";
+      item.className = `dream-item${isPaused ? " paused" : ""}`;
+      item.dataset.paused = isPaused ? "true" : "false";
       item.innerHTML = `
         <div class="dream-top">
           <input class="dc-name" placeholder="Company name" value="${esc(dc.name || "")}" />
@@ -1595,11 +1748,41 @@
             ${["ashby", "greenhouse", "lever", "direct"].map(p => `<option value="${p}" ${dc.ats_provider === p ? "selected" : ""}>${p}</option>`).join("")}
           </select>
           <input class="dc-slug" placeholder="ATS slug (e.g. sarvam)" value="${esc(dc.ats_slug || "")}" />
-          <button type="button" class="btn btn-ghost btn-sm" style="width:32px; height:32px; padding:0;" onclick="this.closest('.dream-item').remove()">✕</button>
+          <button type="button" class="btn btn-sm btn-pause${isPaused ? " paused" : ""}" title="${isPaused ? "Resume ATS scan & Dream priority" : "Temporarily pause ATS scan & Dream priority"}" onclick="toggleDreamCompanyPause(this)">${isPaused ? "▶ Resume" : "⏸ Pause"}</button>
+          <button type="button" class="btn btn-ghost btn-sm" style="width:32px; height:32px; padding:0;" onclick="this.closest('.dream-item').remove(); updateDreamHeaderCount();">✕</button>
         </div>
         <input class="dc-url" style="width:100%;" placeholder="Direct job board or careers endpoint URL" value="${esc(dc.careers_url || "")}" />
       `;
       box.appendChild(item);
+      updateDreamHeaderCount();
+    }
+
+    async function toggleDreamCompanyPause(btn) {
+      const row = btn.closest(".dream-item");
+      const nextPaused = row.dataset.paused !== "true";
+      row.dataset.paused = nextPaused ? "true" : "false";
+      row.classList.toggle("paused", nextPaused);
+      btn.classList.toggle("paused", nextPaused);
+      btn.textContent = nextPaused ? "▶ Resume" : "⏸ Pause";
+      btn.title = nextPaused ? "Resume ATS scan & Dream priority" : "Temporarily pause ATS scan & Dream priority";
+      updateDreamHeaderCount();
+
+      const compName = row.querySelector(".dc-name").value.trim() || "Company";
+      const dream_companies = collectDreamCompaniesFromUi();
+      if (loadedConfig) {
+        const nextPayload = {
+          dream_companies,
+          job_sources: loadedConfig.job_sources || {},
+          search_criteria: loadedConfig.search_criteria || {},
+          candidate_profile: loadedConfig.candidate_profile || {},
+        };
+        try {
+          loadedConfig = await api("/api/config", { method: "PUT", body: JSON.stringify(nextPayload) });
+          document.getElementById("rawConfigJson").value = JSON.stringify(loadedConfig, null, 2);
+          toast(`${nextPaused ? "Paused" : "Resumed"} ${compName}`);
+          await Promise.all([refreshStatsAndProfile(), loadNewJobs()]);
+        } catch (e) { toast(e.message, true); }
+      }
     }
 
     async function saveConfigFromUi() {
@@ -1608,12 +1791,7 @@
         if (activeCfgPane === "raw") {
           payload = JSON.parse(document.getElementById("rawConfigJson").value);
         } else {
-          const dream_companies = Array.from(document.querySelectorAll(".dream-item")).map(r => ({
-            name: r.querySelector(".dc-name").value.trim(),
-            ats_provider: r.querySelector(".dc-provider").value,
-            ats_slug: r.querySelector(".dc-slug").value.trim(),
-            careers_url: r.querySelector(".dc-url").value.trim(),
-          })).filter(d => d.name);
+          const dream_companies = collectDreamCompaniesFromUi();
 
           const job_sources = {};
           document.querySelectorAll("[data-src-key]").forEach(el => {
@@ -1631,10 +1809,15 @@
               min_experience_years: Number(document.getElementById("cfgMinYoe").value || 1),
               max_experience_years: Number(document.getElementById("cfgMaxYoe").value || 3),
               max_recency_days: Number(document.getElementById("cfgRecency").value || 14),
+              max_dream_matches: Math.max(0, Number(document.getElementById("cfgMaxDreamCards").value ?? 4)),
+              max_portal_matches: Math.max(0, Number(document.getElementById("cfgMaxPortalCards").value ?? 3)),
+              max_total_matches: Math.max(1, Number(document.getElementById("cfgMaxTotalCards").value || 7)),
+              top_sort_by: document.getElementById("cfgTopSortBy").value || "balanced",
               primary_languages: chipStores["chipLangs"] || [],
               core_technologies: chipStores["chipTechs"] || [],
               specializations: document.getElementById("cfgSpecs").value.split("\n").map(s => s.trim()).filter(Boolean),
               excluded_title_keywords: chipStores["chipExcludedTitles"] || [],
+              blocked_companies: chipStores["chipBlockedCompanies"] || [],
             },
             candidate_profile: {
               full_name: document.getElementById("cfgProfName").value.trim(),
@@ -1651,7 +1834,7 @@
 
         await api("/api/config", { method: "PUT", body: JSON.stringify(payload) });
         toast("Saved config.json cleanly");
-        await Promise.all([loadConfigEditor(), refreshStatsAndProfile()]);
+        await Promise.all([loadConfigEditor(), refreshStatsAndProfile(), loadNewJobs()]);
       } catch (e) { toast(e.message, true); }
     }
 

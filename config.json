@@ -2,59 +2,73 @@
   "dream_companies": [
     {
       "name": "Sarvam AI",
-      "careers_url": "https://jobs.ashbyhq.com/sarvam",
       "ats_provider": "ashby",
-      "ats_slug": "sarvam"
+      "ats_slug": "sarvam",
+      "careers_url": "https://jobs.ashbyhq.com/sarvam",
+      "paused": true
     },
     {
       "name": "Databricks",
-      "careers_url": "https://databricks.com/company/careers/open-positions/job?gh_jid=8099751002",
       "ats_provider": "greenhouse",
-      "ats_slug": "databricks"
+      "ats_slug": "databricks",
+      "careers_url": "https://databricks.com/company/careers/open-positions/job?gh_jid=8099751002",
+      "paused": false
     },
     {
       "name": "Cloudflare",
-      "careers_url": "https://boards.greenhouse.io/cloudflare/jobs/8097321",
       "ats_provider": "greenhouse",
-      "ats_slug": "cloudflare"
+      "ats_slug": "cloudflare",
+      "careers_url": "https://boards.greenhouse.io/cloudflare/jobs/8097321",
+      "paused": false
     },
     {
       "name": "Razorpay",
-      "careers_url": "https://job-boards.greenhouse.io/razorpaysoftwareprivatelimited",
       "ats_provider": "greenhouse",
-      "ats_slug": "razorpaysoftwareprivatelimited"
+      "ats_slug": "razorpaysoftwareprivatelimited",
+      "careers_url": "https://job-boards.greenhouse.io/razorpaysoftwareprivatelimited",
+      "paused": false
     },
     {
       "name": "CRED",
-      "careers_url": "https://jobs.lever.co/cred",
       "ats_provider": "lever",
-      "ats_slug": "cred"
+      "ats_slug": "cred",
+      "careers_url": "https://jobs.lever.co/cred",
+      "paused": false
     },
     {
       "name": "PhonePe",
+      "ats_provider": "direct",
+      "ats_slug": "",
       "careers_url": "https://www.instahyre.com/job-287410-software-engineer-cloud-systems-at-phonepe-bangalore/",
-      "ats_provider": "direct"
+      "paused": false
     },
     {
       "name": "Hasura",
+      "ats_provider": "direct",
+      "ats_slug": "",
       "careers_url": "https://hasura.io/careers/open-roles/?job_id=backend-core-platform",
-      "ats_provider": "direct"
+      "paused": false
     },
     {
       "name": "Zepto",
+      "ats_provider": "direct",
+      "ats_slug": "",
       "careers_url": "https://careers.zepto.com/jobs/ai-infrastructure-engineer",
-      "ats_provider": "direct"
+      "paused": false
     },
     {
       "name": "Stripe",
-      "careers_url": "https://stripe.com/jobs",
       "ats_provider": "greenhouse",
-      "ats_slug": "stripe"
+      "ats_slug": "stripe",
+      "careers_url": "https://stripe.com/jobs",
+      "paused": false
     },
     {
       "name": "ALLEN Digital",
+      "ats_provider": "direct",
+      "ats_slug": "",
       "careers_url": "https://www.instahyre.com/job-328495-junior-data-engineer-at-allen-digital-bangalore/",
-      "ats_provider": "direct"
+      "paused": false
     }
   ],
   "job_sources": {
@@ -123,6 +137,11 @@
     "min_experience_years": 1,
     "max_experience_years": 3,
     "max_recency_days": 14,
+    "max_dream_matches": 4,
+    "max_portal_matches": 3,
+    "max_total_matches": 7,
+    "top_sort_by": "balanced",
+    "blocked_companies": [],
     "primary_languages": [
       "Python",
       "Rust",
