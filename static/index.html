@@ -219,7 +219,7 @@
 
     /* RIGHT WORKSPACE CANVAS */
     .workspace-shell {
-      display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+      display: flex; flex-direction: column; height: 100vh; min-height: 0; overflow: hidden;
       background: radial-gradient(750px 320px at 75% -15%, rgba(99, 102, 241, 0.06), transparent 60%), var(--bg-void);
     }
     @media (max-width: 960px) { .workspace-shell { height: auto; overflow: visible; } }
@@ -247,17 +247,22 @@
       .header-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
     }
 
-    .workspace-body { flex: 1; overflow-y: auto; padding: 18px 24px 40px; }
+    .workspace-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 24px 28px; }
     @media (max-width: 960px) { .workspace-body { overflow: visible; } }
 
     /* SPLIT MASTER-DETAIL WORKSPACE (for New Jobs & Applied & Interviews) */
     .split-pane {
       display: grid; grid-template-columns: minmax(340px, 1fr) minmax(380px, 1.08fr); gap: 16px;
-      align-items: start;
+      align-items: start; min-height: 0;
     }
-    @media (max-width: 1120px) { .split-pane { grid-template-columns: 1fr; } }
-
-    .list-column { display: flex; flex-direction: column; gap: 8px; }
+    .list-column {
+      display: flex; flex-direction: column; gap: 8px;
+      max-height: calc(100dvh - 112px); overflow-y: auto; padding-right: 4px; overscroll-behavior: contain;
+    }
+    @media (max-width: 1120px) {
+      .split-pane { grid-template-columns: 1fr; }
+      .list-column { max-height: none; overflow-y: visible; padding-right: 0; }
+    }
 
     .job-row {
       background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px;
@@ -304,9 +309,17 @@
     /* RIGHT STICKY INSPECTOR PANE */
     .inspector-card {
       position: sticky; top: 0;
+      max-height: calc(100dvh - 112px); overflow-y: auto; overscroll-behavior: contain;
       background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px;
       padding: 18px 20px; box-shadow: var(--sheen);
     }
+    @media (max-width: 1120px) {
+      .inspector-card { position: static; max-height: none; overflow-y: visible; }
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
     .inspector-head {
       display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
       padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
@@ -475,7 +488,10 @@
           <div class="pref-block">
             <div class="pref-title">
               <span>Preferences</span>
-              <button class="pref-reset" onclick="resetNewFilters()">Reset</button>
+              <div style="display:flex; gap:10px; align-items:center;">
+                <button class="pref-reset" id="verifyLiveBtn" onclick="verifyActiveJobs()" title="Check active job links and hide closed postings" style="color:#6ee7b7;">✓ Verify Live</button>
+                <button class="pref-reset" onclick="resetNewFilters()">Reset</button>
+              </div>
             </div>
             <label class="switch-row" onclick="toggleDreamFilter()">
               <span>Dream Companies Only</span>
@@ -899,6 +915,7 @@
       if (lower.includes("greenhouse")) return "Greenhouse";
       if (lower.includes("ashby")) return "Ashby";
       if (lower.includes("lever")) return "Lever";
+      if (lower.includes("smartrecruiters")) return "SmartRecruiters";
       if (lower.includes("direct requisition")) return "Direct ATS";
       if (lower.includes("hackernews")) return "HN YC";
       if (lower.includes("remotive")) return "Remotive";
@@ -1052,6 +1069,7 @@
               </div>
             </div>
             <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+              <span class="tag tag-indigo mono" title="Relevance score">${Number(j.match_score || 0).toFixed(1)} pts</span>
               ${j.is_dream_company ? `<span class="tag tag-amber">★ Dream</span>` : ""}
               <span class="tag">${esc(shortSourceLabel(j.source))}</span>
               <span class="tag ${statusCls}">${esc(j.status)}</span>
@@ -1120,6 +1138,7 @@
         <div class="inspector-head">
           <div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+              <span class="tag tag-indigo mono">${Number(j.match_score || 0).toFixed(1)} pts</span>
               ${j.is_dream_company ? `<span class="tag tag-amber">★ Dream Company</span>` : ""}
               <span class="tag tag-emerald mono">${esc(j.verified_yoe || "1–3 YOE")}</span>
               <span class="tag ${posted.tagCls} mono" title="Posted on ${esc(posted.exactDate)}">🕒 ${esc(posted.label)}</span>
@@ -1368,6 +1387,17 @@
       await api(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify({ status: "DISCOVERED", skip_reason: "" }) });
       toast("Restored to Active queue");
       await Promise.all([loadNewJobs(), refreshStatsAndProfile()]);
+    }
+
+    async function verifyActiveJobs() {
+      const btn = document.getElementById("verifyLiveBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Checking..."; }
+      try {
+        const res = await api("/api/jobs/verify-active", { method: "POST" });
+        toast(`Checked ${res.checked_count} jobs · Archived ${res.closed_count} closed`);
+        await Promise.all([loadNewJobs(), refreshStatsAndProfile()]);
+      } catch (e) { toast(e.message, true); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = "✓ Verify Live"; } }
     }
 
     async function deleteJobRow(jobId) {
@@ -1688,7 +1718,7 @@
       document.getElementById("cfgMaxDreamCards").value = sc.max_dream_matches ?? 4;
       document.getElementById("cfgMaxPortalCards").value = sc.max_portal_matches ?? 3;
       document.getElementById("cfgMaxTotalCards").value = sc.max_total_matches ?? 7;
-      document.getElementById("cfgTopSortBy").value = sc.top_sort_by || "balanced";
+      document.getElementById("cfgTopSortBy").value = sc.top_sort_by || "score";
       initChipEditor("chipLocations", sc.target_locations || []);
       initChipEditor("chipAllowedModels", sc.allowed_work_models || []);
       initChipEditor("chipExcludedModels", sc.excluded_work_models || []);
@@ -1745,7 +1775,7 @@
         <div class="dream-top">
           <input class="dc-name" placeholder="Company name" value="${esc(dc.name || "")}" />
           <select class="dc-provider">
-            ${["ashby", "greenhouse", "lever", "direct"].map(p => `<option value="${p}" ${dc.ats_provider === p ? "selected" : ""}>${p}</option>`).join("")}
+            ${["ashby", "greenhouse", "lever", "smartrecruiters", "direct"].map(p => `<option value="${p}" ${dc.ats_provider === p ? "selected" : ""}>${p}</option>`).join("")}
           </select>
           <input class="dc-slug" placeholder="ATS slug (e.g. sarvam)" value="${esc(dc.ats_slug || "")}" />
           <button type="button" class="btn btn-sm btn-pause${isPaused ? " paused" : ""}" title="${isPaused ? "Resume ATS scan & Dream priority" : "Temporarily pause ATS scan & Dream priority"}" onclick="toggleDreamCompanyPause(this)">${isPaused ? "▶ Resume" : "⏸ Pause"}</button>
@@ -1812,7 +1842,7 @@
               max_dream_matches: Math.max(0, Number(document.getElementById("cfgMaxDreamCards").value ?? 4)),
               max_portal_matches: Math.max(0, Number(document.getElementById("cfgMaxPortalCards").value ?? 3)),
               max_total_matches: Math.max(1, Number(document.getElementById("cfgMaxTotalCards").value || 7)),
-              top_sort_by: document.getElementById("cfgTopSortBy").value || "balanced",
+              top_sort_by: document.getElementById("cfgTopSortBy").value || "score",
               primary_languages: chipStores["chipLangs"] || [],
               core_technologies: chipStores["chipTechs"] || [],
               specializations: document.getElementById("cfgSpecs").value.split("\n").map(s => s.trim()).filter(Boolean),

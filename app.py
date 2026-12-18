@@ -10,6 +10,7 @@ FastAPI backend & REST/MCP-ready API backed by local PostgreSQL 17:
 
 import copy
 import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field
 
 import db
 import outreach_service
-from job_agent import JobFilterAgent
+from job_agent import JobFilterAgent, check_posting_live_status
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
@@ -286,6 +287,38 @@ def run_job_scan(req: ScanRequest = ScanRequest()) -> Dict[str, Any]:
     return {
         "ok": True,
         "matched_count": len(matches),
+        "stats": db.get_pipeline_stats(CONFIG_PATH),
+    }
+
+
+@app.post("/api/jobs/verify-active")
+def verify_active_jobs() -> Dict[str, Any]:
+    """Checks active New Jobs URLs and auto-skips postings that are closed or 404."""
+    active_jobs = db.list_jobs(config_path=CONFIG_PATH, bucket="new")
+    closed_jobs: List[Dict[str, Any]] = []
+
+    def _check_one(job: Dict[str, Any]):
+        is_open, reason = check_posting_live_status(job.get("apply_url", ""), job.get("company", ""))
+        return job, is_open, reason
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(_check_one, active_jobs))
+
+    for job, is_open, reason in results:
+        if not is_open:
+            db.update_job(
+                job["id"],
+                status="SKIPPED",
+                skip_reason=reason,
+                config_path=CONFIG_PATH,
+            )
+            closed_jobs.append({"id": job["id"], "company": job["company"], "title": job["title"], "reason": reason})
+
+    return {
+        "ok": True,
+        "checked_count": len(active_jobs),
+        "closed_count": len(closed_jobs),
+        "closed_jobs": closed_jobs,
         "stats": db.get_pipeline_stats(CONFIG_PATH),
     }
 

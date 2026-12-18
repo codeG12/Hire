@@ -43,6 +43,7 @@ import html as html_lib
 import smtplib
 import urllib.request
 import urllib.parse
+import urllib.error
 from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -61,6 +62,75 @@ try:
     HAS_JOBSPY = True
 except ImportError:
     HAS_JOBSPY = False
+
+
+CLOSED_JOB_PHRASES = (
+    "no longer accepting applications",
+    "closed-job",
+    "this job is no longer available",
+    "this job has expired",
+    "job is no longer active",
+    "position has been filled",
+    "posting has expired",
+    "application closed",
+)
+
+
+def check_posting_live_status(apply_url: str, company: str = "", timeout: int = 5) -> Tuple[bool, str]:
+    """
+    Verifies whether a posting URL is still live & accepting applications.
+    Returns `(is_open, reason)`. Fails open on anti-bot/rate-limit codes (401/403/429).
+    """
+    url = (apply_url or "").strip()
+    if not url:
+        return False, "Missing apply URL"
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    }
+
+    def _probe(probe_url: str, closed_phrases: Tuple[str, ...] = CLOSED_JOB_PHRASES) -> Tuple[bool, str]:
+        try:
+            req = urllib.request.Request(probe_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = resp.read().decode("utf-8", errors="ignore").lower()
+                for phrase in closed_phrases:
+                    if phrase in body:
+                        return False, "Closed / No longer accepting applications"
+                return True, "Open"
+        except urllib.error.HTTPError as err:
+            if err.code in (404, 410):
+                return False, f"Closed (HTTP {err.code})"
+            return True, f"Unverified (HTTP {err.code})"
+        except Exception:
+            return True, "Unverified"
+
+    m_li = re.search(r"linkedin\.com/jobs/view/(\d+)", url, re.I)
+    if m_li:
+        return _probe(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{m_li.group(1)}")
+
+    m_gh_path = re.search(r"greenhouse\.io/([^/]+)/jobs/(\d+)", url, re.I)
+    if m_gh_path:
+        return _probe(f"https://boards-api.greenhouse.io/v1/boards/{m_gh_path.group(1)}/jobs/{m_gh_path.group(2)}", ())
+
+    m_gh_jid = re.search(r"[?&]gh_jid=(\d+)", url, re.I)
+    if m_gh_jid and company:
+        slug = re.sub(r"[^a-z0-9]", "", company.lower())
+        if slug:
+            return _probe(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs/{m_gh_jid.group(1)}", ())
+
+    m_sr = re.search(r"jobs\.smartrecruiters\.com/([^/]+)/(\d+)", url, re.I)
+    if m_sr:
+        return _probe(f"https://api.smartrecruiters.com/v1/companies/{m_sr.group(1)}/postings/{m_sr.group(2)}", ())
+
+    m_lever = re.search(r"jobs\.lever\.co/([^/]+)/([a-f0-9-]+)", url, re.I)
+    if m_lever:
+        return _probe(f"https://api.lever.co/v0/postings/{m_lever.group(1)}/{m_lever.group(2)}", ())
+
+    if "jobs.ashbyhq.com/" in url.lower():
+        return _probe(url, ("job not found", "no longer open", *CLOSED_JOB_PHRASES))
+
+    return True, "Open"
 
 
 class JobPosting:
@@ -144,7 +214,7 @@ class JobFilterAgent:
         self.max_total_matches = max(
             1, int(self.criteria.get("max_total_matches", max(1, self.max_dream_matches + self.max_portal_matches)))
         )
-        self.top_sort_by = str(self.criteria.get("top_sort_by", "balanced")).strip().lower()
+        self.top_sort_by = str(self.criteria.get("top_sort_by", "score")).strip().lower()
 
         # Parse Stream Toggles (Strictly no news scraping)
         self.job_sources = self.config.get("job_sources", {
@@ -340,20 +410,71 @@ class JobFilterAgent:
             "dev_guarantee": "100% Development & Architecture • Zero SRE/Ops"
         }
 
+    _SPEC_FILLER_WORDS = {
+        "data", "systems", "system", "storage", "query", "interface", "custom",
+        "target", "integrations", "integration", "architecture", "architectures",
+        "processing", "platform", "pipelines", "pipeline", "distributed",
+    }
+
+    _SPEC_STRONG_ANCHORS = (
+        "columnar", "zero-copy", "ffi", "arrow", "datafusion", "outbox",
+        "event-driven", "lakehouse", "medallion", "singer", "tap/target",
+        "erp", "pgvector", "qdrant", "hnsw", "milvus", "polars", "delta lake",
+    )
+
+    @staticmethod
+    def _tech_in_text(tech: str, text_lower: str) -> bool:
+        """Word-boundary tech matcher preventing collisions like Go->going, Rust->trust, SQL->NoSQL."""
+        if not tech or not text_lower:
+            return False
+        t_clean = tech.strip().lower()
+        parts = [p.strip() for p in re.split(r'\s*/\s*', t_clean) if p.strip()]
+        for part in parts:
+            if part == "go":
+                if re.search(r'(?<![a-z0-9_])(?:go|golang)(?![a-z0-9_])', text_lower):
+                    return True
+            elif part == "sql":
+                if re.search(r'(?<!no)(?<![a-z0-9_])sql(?![a-z0-9_])', text_lower):
+                    return True
+            elif part == "c++":
+                if re.search(r'(?<![a-z0-9_])c\+\+(?![a-z0-9_+])', text_lower):
+                    return True
+            elif part == "c":
+                if re.search(r'(?<![a-z0-9_])c(?![a-z0-9_+#])', text_lower):
+                    return True
+            else:
+                if re.search(r'(?<![a-z0-9_])' + re.escape(part) + r'(?![a-z0-9_])', text_lower):
+                    return True
+        return False
+
+    def _spec_matches_text(self, spec: str, text_lower: str) -> bool:
+        """Matches a specialization strictly via strong domain anchors or >=2 non-filler domain terms."""
+        if not spec or not text_lower:
+            return False
+        spec_lower = spec.lower()
+        for anchor in self._SPEC_STRONG_ANCHORS:
+            if anchor in spec_lower and re.search(r'(?<![a-z0-9_])' + re.escape(anchor) + r'(?![a-z0-9_])', text_lower):
+                return True
+        words = [
+            w for w in re.findall(r'[a-z0-9\-]+', spec_lower)
+            if len(w) > 3 and w not in self._SPEC_FILLER_WORDS
+        ]
+        if not words:
+            return False
+        hits = sum(
+            1 for w in set(words)
+            if re.search(r'(?<![a-z0-9_])' + re.escape(w) + r'(?![a-z0-9_])', text_lower)
+        )
+        return hits >= min(2, len(set(words)))
+
     def _extract_matching_stack(self, text: str) -> List[str]:
         text_lower = text.lower()
         all_techs = self.primary_languages + self.core_technologies
-        matched = [t for t in all_techs if t.lower() in text_lower]
-        return matched if matched else self.primary_languages[:3]
+        return [t for t in all_techs if self._tech_in_text(t, text_lower)]
 
     def _extract_matching_specs(self, text: str) -> List[str]:
         text_lower = text.lower()
-        matched = []
-        for spec in self.specializations:
-            words = [w.lower() for w in re.findall(r'\w+', spec) if len(w) > 3]
-            if any(w in text_lower for w in words):
-                matched.append(spec)
-        return matched if matched else self.specializations[:2]
+        return [spec for spec in self.specializations if self._spec_matches_text(spec, text_lower)]
 
     def _is_dream_company(self, company_name: str) -> bool:
         if not company_name:
@@ -392,12 +513,13 @@ class JobFilterAgent:
             return True
         title_lower = title.lower()
         
-        # 1. Seniority title filters for 1-3 YOE candidates
-        if self.max_yoe <= 3:
+        # 1. Hard Seniority & Non-IC Role filters for <= 4 YOE candidates
+        if self.max_yoe <= 4:
             senior_titles = [
-                "senior", "sr.", "sr ", "lead", "staff", "principal", 
-                "architect", "director", "vp", "head of", "sde iii", "sde 3", 
-                "sde iv", "sde 4", "engineering manager", "tech lead"
+                "senior", "sr.", "sr ", "lead", "staff", "principal",
+                "architect", "director", "vp", "head of", "sde iii", "sde 3",
+                "sde iv", "sde 4", "engineering manager", "tech lead",
+                "manager", "intern", "internship", "data scientist"
             ]
             for st in senior_titles:
                 if re.search(r'\b' + re.escape(st) + r'\b', title_lower):
@@ -899,6 +1021,77 @@ class JobFilterAgent:
                 except Exception:
                     pass
 
+            elif provider == "smartrecruiters" and slug:
+                try:
+                    url = f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100"
+                    req = urllib.request.Request(url, headers=headers)
+                    with urllib.request.urlopen(req, timeout=5) as resp:
+                        data = json.loads(resp.read().decode('utf-8'))
+                        jobs = data.get("content", [])
+                        for j in jobs:
+                            title = j.get("name", "")
+                            if self._is_excluded_role(title):
+                                continue
+                            title_lower = title.lower()
+                            if not any(k in title_lower for k in ["backend", "software", "data", "engineer", "systems", "infra", "ai", "platform", "developer"]):
+                                continue
+                            loc_obj = j.get("location") or {}
+                            city = loc_obj.get("city", "")
+                            country = loc_obj.get("country", "")
+                            loc = ", ".join(p for p in [city, country] if p)
+                            loc_lower = loc.lower()
+                            is_remote = bool(loc_obj.get("remote"))
+                            if not (any(l.lower() in loc_lower for l in self.target_locations) or "india" in loc_lower or country.lower() == "in" or is_remote):
+                                continue
+
+                            job_id = j.get("id", "")
+                            app_url = f"https://jobs.smartrecruiters.com/{slug}/{job_id}" if job_id else dc.get("careers_url", "")
+                            raw_desc = ""
+                            if job_id:
+                                try:
+                                    d_url = f"https://api.smartrecruiters.com/v1/companies/{slug}/postings/{job_id}"
+                                    with urllib.request.urlopen(urllib.request.Request(d_url, headers=headers), timeout=4) as d_resp:
+                                        detail = json.loads(d_resp.read().decode('utf-8'))
+                                        app_url = detail.get("postingUrl") or app_url
+                                        sections = (detail.get("jobAd") or {}).get("sections") or {}
+                                        raw_desc = " ".join(
+                                            (sections.get(s) or {}).get("text", "")
+                                            for s in ("jobDescription", "qualifications", "additionalInformation")
+                                        )
+                                except Exception:
+                                    pass
+
+                            clean_desc = re.sub(r'<[^>]+>', ' ', html_lib.unescape(raw_desc))
+                            work_model = "Remote" if (is_remote or "remote" in loc_lower) else "Hybrid" if "hybrid" in (loc_lower + " " + clean_desc.lower()) else "On-site"
+                            loc_clean = "Bengaluru" if any(b in loc_lower for b in ["bengaluru", "bangalore"]) else city or loc or "Bengaluru"
+                            full_text = f"{title} {loc_clean} {comp_name} {clean_desc}"
+                            stack = self._extract_matching_stack(full_text)
+                            specs = self._extract_matching_specs(full_text)
+                            sde_info = self._generate_sde_rationale(title, comp_name, stack, specs, f"SmartRecruiters ATS ({comp_name})")
+                            reqs = self._extract_key_requirements_from_jd(clean_desc)
+                            posted_str = self._normalize_date_posted(j.get("releasedDate"))
+
+                            postings.append(JobPosting(
+                                company=comp_name,
+                                title=title,
+                                location=loc_clean,
+                                work_model=work_model,
+                                date_posted=posted_str,
+                                tech_stack=stack,
+                                specializations=specs,
+                                experience_range="1-3 YOE",
+                                match_rationale=sde_info["rationale"],
+                                apply_url=app_url,
+                                is_dream_company=True,
+                                source=f"SmartRecruiters ATS ({comp_name})",
+                                sde_competencies=sde_info["competencies"],
+                                description=clean_desc,
+                                extracted_requirements=reqs,
+                                verified_yoe="1–3 YOE (Verified)"
+                            ))
+                except Exception:
+                    pass
+
         return postings
 
     def _fetch_from_arbeitnow(self) -> List[JobPosting]:
@@ -1208,7 +1401,7 @@ class JobFilterAgent:
                     "specializations": self.specializations[1:3] if len(self.specializations) > 2 else self.specializations,
                     "sde_competencies": ["Distributed Event Streaming", "Transactional Microservices", "High-Concurrency Backend Systems"],
                     "match_rationale": f"High-throughput distributed systems and backend engineering role built with {sec_lang}, NATS JetStream event streaming, and transactional microservices.",
-                    "apply_url": "https://www.instahyre.com/job-287410-software-engineer-cloud-systems-at-phonepe-bangalore/",
+                    "apply_url": "https://www.smartrecruiters.com/PhonePeLimited",
                     "extracted_requirements": [
                         "1-3 years experience in high-concurrency software development (SDE I/II level)",
                         "Solid grasp of transactional consistency, idempotency, and distributed systems",
@@ -1341,8 +1534,8 @@ class JobFilterAgent:
         yoe_info = self._extract_yoe_requirement(combined_text)
         if yoe_info:
             min_found, max_found, phrase = yoe_info
-            # Strictly reject if the minimum required experience exceeds the candidate's max YOE (3 YOE)
-            if min_found > self.max_yoe:
+            # Strictly reject if min required exceeds max_yoe, or senior upper-end (e.g. 3-8 yrs) when max_yoe <= 3
+            if min_found > self.max_yoe or (self.max_yoe <= 3 and min_found >= 3 and 6 <= max_found < 99):
                 return False
             # Update posting verified YOE range
             posting.verified_yoe = f"{phrase} (Verified)"
@@ -1358,59 +1551,82 @@ class JobFilterAgent:
             if any(rf in desc_lower for rf in ops_red_flags):
                 return False
 
+            # 8. Closed / Expired Posting Text Check
+            if any(cp in desc_lower for cp in CLOSED_JOB_PHRASES):
+                return False
+
         return True
 
     def calculate_match_score(self, posting: JobPosting, feedback: Optional[Dict[str, Any]] = None) -> float:
-        """Scores job posting relevance based on Specializations & Tech Stack overlap, adjusted by feedback."""
-        score = 0.0
+        """
+        Calibrated, diminishing-returns relevance score:
+          - Primary Language: +3.5 (1st), +2.0 (2nd), +1.0 thereafter (cap +7.5), 1.5x if in title
+          - Core Technology: +2.0 per match (cap +10.0)
+          - Specialization: +4.5 per match (+6.0 if matched in title)
+          - Negative Feedback: -6.0 (1x skip) / -15.0 (2x skip) / auto-mute at 3x; -6.0/token; -2.5/stack
+        """
+        title_lower = (posting.title or "").lower()
         posting_techs = [t.lower() for t in posting.tech_stack]
-        
-        # Primary language matches (+3.0 per language)
-        for lang in self.primary_languages:
-            if lang.lower() in posting_techs:
-                score += 3.0
-                
-        # Core technology matches (+2.0 per tech)
-        for tech in self.core_technologies:
-            if tech.lower() in posting_techs:
-                score += 2.0
-                
-        # Specialization overlap (+4.0 per specialization)
+
+        # 1. Primary Language with diminishing returns (+3.5 / +2.0 / +1.0, base cap 7.5) & 1.5x title bonus
+        matched_langs = [lang for lang in self.primary_languages if lang.lower() in posting_techs]
+        lang_score = 0.0
+        title_lang_bonus = 0.0
+        for idx, lang in enumerate(matched_langs):
+            pts = 3.5 if idx == 0 else (2.0 if idx == 1 else 1.0)
+            lang_score += pts
+            if self._tech_in_text(lang, title_lower):
+                title_lang_bonus += pts * 0.5
+        lang_score = min(7.5, lang_score) + title_lang_bonus
+
+        # 2. Core Technology (+2.0 per match, capped at +10.0 to resist kitchen-sink JDs)
+        matched_core = [tech for tech in self.core_technologies if tech.lower() in posting_techs]
+        core_score = min(10.0, len(matched_core) * 2.0)
+
+        # 3. Specialization (+4.5 per match, +6.0 if aligned with title)
+        spec_score = 0.0
         for spec in self.specializations:
             if spec in posting.specializations:
-                score += 4.0
+                in_title = self._spec_matches_text(spec, title_lower)
+                spec_score += 6.0 if in_title else 4.5
 
-        # Dream Company Boost (+25.0 to enforce priority tiering)
-        if posting.is_dream_company:
-            score += 25.0
+        score = round(lang_score + core_score + spec_score, 2)
+        fb_notes = []
 
-        # Negative Feedback Loop: down-rank patterns from previously skipped roles
+        # 4. Negative Feedback Loop
         if feedback:
-            penalties = []
             comp_clean = posting.company.lower().strip()
             comp_skips = (feedback.get("skipped_company_counts") or {}).get(comp_clean, 0)
-            if comp_skips >= 2:
-                score -= 16.0
-                penalties.append(f"company skipped {comp_skips}x (-16)")
+            if comp_skips >= 3:
+                score -= 30.0
+                fb_notes.append(f"auto-muted {comp_skips}x skipped (-30)")
+            elif comp_skips == 2:
+                score -= 15.0
+                fb_notes.append("company skipped 2x (-15)")
             elif comp_skips == 1:
-                score -= 8.0
-                penalties.append("previously skipped company (-8)")
+                score -= 6.0
+                fb_notes.append("company skipped 1x (-6)")
 
-            title_tokens = set(re.findall(r"[a-z0-9]+", posting.title.lower()))
+            title_tokens = set(re.findall(r"[a-z0-9]+", title_lower))
             bad_tokens = sorted(title_tokens & set(feedback.get("disliked_title_tokens") or ()))
             if bad_tokens:
-                score -= 5.0 * len(bad_tokens)
-                penalties.append(f"disliked title tokens: {', '.join(bad_tokens[:3])} (-{5 * len(bad_tokens)})")
+                pen = 6.0 * len(bad_tokens)
+                score -= pen
+                fb_notes.append(f"title mismatch: {', '.join(bad_tokens[:3])} (-{pen:g})")
 
             bad_techs = sorted(set(posting_techs) & set(feedback.get("disliked_techs") or ()))
             if bad_techs:
-                score -= 3.0 * len(bad_techs)
-                penalties.append(f"disliked stack: {', '.join(bad_techs[:2])} (-{3 * len(bad_techs)})")
+                pen = 2.5 * len(bad_techs)
+                score -= pen
+                fb_notes.append(f"disliked stack: {', '.join(bad_techs[:2])} (-{pen:g})")
 
-            if penalties and "[Feedback:" not in posting.match_rationale:
-                posting.match_rationale = f"{posting.match_rationale} [Feedback: {'; '.join(penalties)}]"
-                
-        return score
+        # Strip old weight/feedback markers cleanly and attach fresh breakdown
+        base_rat = re.sub(r'\s*\[(?:Weights|Feedback):[^\]]*\]', '', posting.match_rationale or "").strip()
+        weight_tag = f"[Weights: Lang +{lang_score:g} | Tech +{core_score:g} | Spec +{spec_score:g} = {score:g}]"
+        fb_tag = f" [Feedback: {'; '.join(fb_notes)}]" if fb_notes else ""
+        posting.match_rationale = f"{base_rat} {weight_tag}{fb_tag}".strip()
+
+        return round(score, 2)
 
     def _is_direct_job_url(self, url: str) -> bool:
         if not url:
@@ -1419,7 +1635,7 @@ class JobFilterAgent:
         direct_indicators = [
             "gh_jid=", "/jobs/", "/job/", "/position/", "/opening/",
             "jobs.ashbyhq.com", "boards.greenhouse.io", "job-boards.greenhouse.io",
-            "jobs.lever.co", "instahyre.com/job-", "linkedin.com/jobs/view",
+            "jobs.lever.co", "jobs.smartrecruiters.com", "smartrecruiters.com", "instahyre.com/job-", "linkedin.com/jobs/view",
             "indeed.com/viewjob", "naukri.com/job-listings",
             "/careers/open-positions/job", "arbeitnow.com/view/", "remotive.com/job/",
             "news.ycombinator.com/item?id="
@@ -1439,6 +1655,9 @@ class JobFilterAgent:
             feedback = {}
 
         skip_or_applied_keys = set(feedback.get("skip_or_applied_keys") or ())
+        auto_muted_companies = {
+            comp for comp, cnt in (feedback.get("skipped_company_counts") or {}).items() if cnt >= 3
+        }
         raw_postings = self.fetch_active_postings()
         
         # Retrofit dream company detection on all postings without clobbering direct requisition links
@@ -1453,12 +1672,16 @@ class JobFilterAgent:
 
         valid_postings = [p for p in raw_postings if self.validate_posting(p)]
         
-        # Deduplicate by company & normalized title and skip previously SKIPPED/APPLIED jobs
+        # Deduplicate by company & normalized title and skip auto-muted / already SKIPPED / APPLIED jobs
         seen = set()
         deduped = []
         skipped_filtered = 0
         for p in valid_postings:
-            key = f"{p.company.lower().strip()}:{p.title.lower().strip()}"
+            comp_clean = p.company.lower().strip()
+            if comp_clean in auto_muted_companies:
+                skipped_filtered += 1
+                continue
+            key = f"{comp_clean}:{p.title.lower().strip()}"
             if key in skip_or_applied_keys:
                 skipped_filtered += 1
                 continue
@@ -1478,23 +1701,37 @@ class JobFilterAgent:
 
         print(f"[AGENT] Filtering Result: {len(dream_postings)} Dream Company matches, {len(other_postings)} verified source matches.")
 
+        def _take_live(pool: List[JobPosting], limit: int, seen_live: Optional[set] = None) -> List[JobPosting]:
+            chosen: List[JobPosting] = []
+            seen_keys = seen_live if seen_live is not None else set()
+            for p in pool:
+                if len(chosen) >= limit:
+                    break
+                k = f"{p.company.lower().strip()}:{p.title.lower().strip()}"
+                if k in seen_keys:
+                    continue
+                is_open, reason = check_posting_live_status(p.apply_url, p.company)
+                if not is_open:
+                    print(f"[LIVENESS] Dropped closed posting: {p.company} - {p.title} ({reason})")
+                    continue
+                seen_keys.add(k)
+                chosen.append(p)
+            return chosen
+
         if self.top_sort_by == "score":
             ranked = sorted(deduped, key=lambda p: (p.match_score, p.date_posted), reverse=True)
-            return ranked[:self.max_total_matches]
+            return _take_live(ranked, self.max_total_matches)
         if self.top_sort_by == "recent":
             ranked = sorted(deduped, key=lambda p: (p.date_posted, p.match_score), reverse=True)
-            return ranked[:self.max_total_matches]
+            return _take_live(ranked, self.max_total_matches)
 
         # Balanced: respect configured Dream & Portal caps, then backfill remaining up to max_total_matches
-        top_matches = dream_postings[:self.max_dream_matches] + other_postings[:self.max_portal_matches]
+        seen_keys = set()
+        top_matches = _take_live(dream_postings, self.max_dream_matches, seen_keys)
+        top_matches.extend(_take_live(other_postings, self.max_portal_matches, seen_keys))
         if len(top_matches) < self.max_total_matches:
-            chosen_keys = {f"{p.company.lower().strip()}:{p.title.lower().strip()}" for p in top_matches}
-            leftover = sorted(
-                [p for p in deduped if f"{p.company.lower().strip()}:{p.title.lower().strip()}" not in chosen_keys],
-                key=lambda p: (p.match_score, p.date_posted),
-                reverse=True,
-            )
-            top_matches.extend(leftover[: self.max_total_matches - len(top_matches)])
+            leftover = sorted(deduped, key=lambda p: (p.match_score, p.date_posted), reverse=True)
+            top_matches.extend(_take_live(leftover, self.max_total_matches - len(top_matches), seen_keys))
 
         return top_matches[:self.max_total_matches]
 

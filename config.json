@@ -37,9 +37,9 @@
     },
     {
       "name": "PhonePe",
-      "ats_provider": "direct",
-      "ats_slug": "",
-      "careers_url": "https://www.instahyre.com/job-287410-software-engineer-cloud-systems-at-phonepe-bangalore/",
+      "ats_provider": "smartrecruiters",
+      "ats_slug": "PhonePeLimited",
+      "careers_url": "https://www.smartrecruiters.com/PhonePeLimited",
       "paused": false
     },
     {
@@ -140,7 +140,7 @@
     "max_dream_matches": 4,
     "max_portal_matches": 3,
     "max_total_matches": 7,
-    "top_sort_by": "balanced",
+    "top_sort_by": "score",
     "blocked_companies": [],
     "primary_languages": [
       "Python",

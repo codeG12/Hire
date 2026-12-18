@@ -456,6 +456,12 @@ def list_jobs(
     if clauses:
         where_sql = sql.SQL("WHERE ") + sql.SQL(" AND ").join(clauses)
 
+    order_sql = (
+        sql.SQL("ORDER BY j.match_score DESC, j.updated_at DESC;")
+        if bucket == "new"
+        else sql.SQL("ORDER BY j.followed_up DESC, j.match_score DESC, j.updated_at DESC;")
+    )
+
     query = sql.SQL(
         """
         SELECT j.*,
@@ -477,9 +483,9 @@ def list_jobs(
             GROUP BY application_id
         ) iv ON iv.application_id = j.id
         {where_sql}
-        ORDER BY j.is_dream_company DESC, j.followed_up DESC, j.match_score DESC, j.updated_at DESC;
+        {order_sql}
         """
-    ).format(jobs_tbl=jobs_tbl, outreach_tbl=outreach_tbl, interview_tbl=interview_tbl, where_sql=where_sql)
+    ).format(jobs_tbl=jobs_tbl, outreach_tbl=outreach_tbl, interview_tbl=interview_tbl, where_sql=where_sql, order_sql=order_sql)
 
     with get_cursor(config_path) as (_, cur, _):
         cur.execute(query, params)
@@ -850,12 +856,7 @@ def list_outreach(
 
     with get_cursor(config_path) as (_, cur, _):
         cur.execute(query, params)
-        rows = [dict(r) for r in cur.fetchall()]
-    if bucket == "new" and status != "SKIPPED":
-        hidden_names = get_hidden_new_company_names(config_path)
-        if hidden_names:
-            rows = [r for r in rows if not _company_matches_paused(r.get("company", ""), hidden_names)]
-    return rows
+        return [dict(r) for r in cur.fetchall()]
 
 
 def get_outreach(outreach_id: int, config_path: str = "config.json") -> Optional[Dict[str, Any]]:
