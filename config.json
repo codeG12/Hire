@@ -79,7 +79,7 @@
     "enable_hackernews_yc": true,
     "enable_arbeitnow": true,
     "enable_remotive": true,
-    "enable_curated_corpus": true
+    "enable_curated_corpus": false
   },
   "search_criteria": {
     "target_locations": [
@@ -132,7 +132,13 @@
       "escalation",
       "incident manager",
       "sysadmin",
-      "system administrator"
+      "system administrator",
+      "recruiter",
+      "talent acquisition",
+      "gtm",
+      "forward deployed",
+      "fde",
+      "field engineering"
     ],
     "min_experience_years": 1,
     "max_experience_years": 3,
@@ -142,44 +148,46 @@
     "max_total_matches": 7,
     "top_sort_by": "score",
     "blocked_companies": [],
+    "target_roles": [
+      "Python Backend Engineer",
+      "Rust Engineer",
+      "Data Infrastructure Engineer",
+      "Backend Engineer"
+    ],
     "primary_languages": [
-      "Python",
       "Rust",
-      "Go",
+      "Python",
       "SQL",
       "C++"
     ],
     "core_technologies": [
-      "asyncio",
-      "FastAPI",
-      "Tokio",
-      "Axum",
-      "SQLx",
-      "PyO3",
       "PostgreSQL",
-      "Polars",
       "Apache Arrow",
       "Apache DataFusion",
-      "PySpark",
+      "Polars",
+      "Apache Spark",
       "Delta Lake",
-      "Redis",
       "NATS JetStream",
-      "Kafka",
-      "ETL / ELT",
-      "Singer.io",
-      "Distributed Processing",
-      "Docker",
-      "Kubernetes",
+      "Redis",
+      "Cedar",
+      "MCP",
       "OAuth 2.0 / OIDC",
-      "Casdoor",
-      "gRPC"
+      "IAM",
+      "REST APIs",
+      "Kubernetes",
+      "Docker",
+      "CI/CD",
+      "AWS",
+      "GCP",
+      "Distributed Systems",
+      "Data Migration"
     ],
     "specializations": [
-      "Columnar Storage & Query Engines",
-      "Zero-Copy FFI (Arrow C Data Interface)",
-      "Transactional Outbox & Event-Driven Systems",
-      "Data Lakehouse Architectures (Medallion)",
-      "Custom Tap/Target Ingestion (ERP Integrations)"
+      "Multi-Tenant Resource Orchestration (Rust & PostgreSQL)",
+      "Centralized IAM & Authorization (OAuth 2.0 / OIDC / Cedar)",
+      "Org-Scoped MCP & LLM Data Connector Integrations",
+      "Zero-Copy Columnar Data Engines (Arrow / DataFusion / Polars / Delta Lake)",
+      "Low-Latency Async Streaming (NATS JetStream)"
     ]
   },
   "email_settings": {
@@ -202,17 +210,17 @@
     "interview_table": "interview_experiences"
   },
   "candidate_profile": {
-    "full_name": "Gunasridhar",
-    "headline": "Backend & Data Infrastructure Engineer (Python / Rust / Go \u2022 1-3 YOE)",
+    "full_name": "Guna S",
+    "headline": "Software Development Engineer I — Rust, Python & Distributed Data Systems (2.5+ YOE)",
     "email": "gunasridhar122001@gmail.com",
     "github_url": "https://github.com/gunasridhar",
     "linkedin_url": "https://www.linkedin.com/in/gunasridhar",
-    "years_of_experience": "2+ years",
-    "location": "Bengaluru / Tamil Nadu",
+    "years_of_experience": "2.5+ years",
+    "location": "Coimbatore / Bengaluru / Chennai / Hyderabad",
     "key_highlights": [
-      "Built high-throughput Python/Rust services using FastAPI, asyncio, Tokio, and PyO3 zero-copy Arrow FFI",
-      "Designed transactional outbox and event-driven pipelines with PostgreSQL, Redis, NATS JetStream, and Kafka",
-      "Engineered columnar data lakehouse ETL/ELT workloads using Apache DataFusion, Polars, PySpark, and Delta Lake"
+      "Architected a multi-tenant SaaS resource orchestration engine in Rust & PostgreSQL, plus cs-auth centralized OAuth 2.0 / OIDC IAM with Cedar policies and zero-downtime tenant migrations",
+      "Built org-scoped MCP integrations enabling external LLMs to securely authenticate, invoke SaaS data connectors, and query tenant analytical datasets",
+      "Engineered a native Rust SDK with Python support using Apache Arrow (zero-copy) & Apache DataFusion, boosting analytical streaming throughput by 30% via async event loops and NATS JetStream / Polars"
     ]
   }
 }

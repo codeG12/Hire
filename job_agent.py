@@ -420,6 +420,8 @@ class JobFilterAgent:
         "columnar", "zero-copy", "ffi", "arrow", "datafusion", "outbox",
         "event-driven", "lakehouse", "medallion", "singer", "tap/target",
         "erp", "pgvector", "qdrant", "hnsw", "milvus", "polars", "delta lake",
+        "multi-tenant", "orchestration", "iam", "oauth", "oidc", "cedar",
+        "mcp", "model context protocol", "jetstream", "nats",
     )
 
     @staticmethod
@@ -428,7 +430,7 @@ class JobFilterAgent:
         if not tech or not text_lower:
             return False
         t_clean = tech.strip().lower()
-        parts = [p.strip() for p in re.split(r'\s*/\s*', t_clean) if p.strip()]
+        parts = [p.strip() for p in re.split(r'\s+/\s+', t_clean) if p.strip()]
         for part in parts:
             if part == "go":
                 if re.search(r'(?<![a-z0-9_])(?:go|golang)(?![a-z0-9_])', text_lower):
@@ -507,6 +509,23 @@ class JobFilterAgent:
                     return dc["careers_url"]
         return ""
 
+    def _is_target_location(self, loc_str: str) -> bool:
+        """Strictly matches configured target cities (plus Remote only when allowed)."""
+        if not self.target_locations:
+            return True
+        loc_lower = (loc_str or "").strip().lower()
+        if not loc_lower:
+            return False
+        aliases = {l.lower() for l in self.target_locations}
+        if "bengaluru" in aliases or "bangalore" in aliases:
+            aliases.update({"bengaluru", "bangalore", "blr"})
+        if any(re.search(r'(?<![a-z])' + re.escape(a) + r'(?![a-z])', loc_lower) for a in aliases):
+            return True
+        excluded_models = {m.lower() for m in self.criteria.get("excluded_work_models", [])}
+        if "remote" in loc_lower and "remote" not in excluded_models:
+            return True
+        return False
+
     def _is_excluded_role(self, title: str) -> bool:
         """Strictly detects and excludes SRE, IT Operations, L1/L2/L3 support, and non-dev roles."""
         if not title:
@@ -516,13 +535,16 @@ class JobFilterAgent:
         # 1. Hard Seniority & Non-IC Role filters for <= 4 YOE candidates
         if self.max_yoe <= 4:
             senior_titles = [
-                "senior", "sr.", "sr ", "lead", "staff", "principal",
+                "senior", "sr.", "sr", "lead", "staff", "principal",
                 "architect", "director", "vp", "head of", "sde iii", "sde 3",
                 "sde iv", "sde 4", "engineering manager", "tech lead",
-                "manager", "intern", "internship", "data scientist"
+                "manager", "intern", "internship", "data scientist",
+                "recruiter", "talent acquisition", "gtm", "forward deployed", "fde",
             ]
+            if self.min_yoe >= 1:
+                senior_titles.append("fresher")
             for st in senior_titles:
-                if re.search(r'\b' + re.escape(st) + r'\b', title_lower):
+                if re.search(r'(?<![a-z0-9])' + re.escape(st.strip()) + r'(?![a-z0-9])', title_lower):
                     return True
 
         # 2. Excluded operational & non-dev roles
@@ -535,10 +557,49 @@ class JobFilterAgent:
             "partner solutions", "sales engineer", "solutions architect", "solutions engineer",
             "l1", "l2", "l3", "qa", "quality assurance", "test engineer", "sdeta",
             "maintenance", "troubleshooting", "escalation", "incident manager",
-            "sysadmin", "system administrator", "it specialist"
+            "sysadmin", "system administrator", "it specialist",
+            "recruiter", "talent acquisition", "gtm", "forward deployed", "fde", "field engineering",
         ])
         for kw in excluded_keywords:
-            if re.search(r'\b' + re.escape(kw.lower()) + r'\b', title_lower):
+            if re.search(r'(?<![a-z0-9])' + re.escape(kw.strip().lower()) + r'(?![a-z0-9])', title_lower):
+                return True
+        return False
+
+    def _is_competing_stack_primary(self, posting: JobPosting) -> bool:
+        """Detects roles primarily targeting Java/Node.js/TS/.NET/PHP/Golang rather than Python/Rust/C++."""
+        title_lower = (posting.title or "").lower()
+        target_code_langs = [l.lower() for l in self.primary_languages if l.lower() != "sql"] or ["python", "rust", "c++"]
+        has_target_in_title = any(self._tech_in_text(lang, title_lower) for lang in target_code_langs)
+        competing_title_tokens = (
+            "java", "spring", "spring boot", "node.js", "nodejs", "node",
+            "typescript", ".net", "c#", "php", "laravel", "ruby", "golang",
+            "react", "angular", "vue", "android", "ios", "flutter",
+        )
+        if not has_target_in_title and any(self._tech_in_text(tok, title_lower) for tok in competing_title_tokens):
+            return True
+
+        req_text = " ".join(posting.extracted_requirements or []).lower()
+        body_text = f"{req_text} {(posting.description or '').lower()}"
+        competing_body_tokens = (
+            "spring boot", "spring", "java", "node.js", "nodejs",
+            "nestjs", "express", "typescript", ".net", "c#", "php", "laravel", "golang",
+        )
+        competing_hits = sum(1 for tok in competing_body_tokens if self._tech_in_text(tok, body_text))
+        posting_techs = {t.lower() for t in posting.tech_stack}
+        has_rust_or_cpp = "rust" in posting_techs or "c++" in posting_techs
+        python_data_signals = {
+            "apache arrow", "apache datafusion", "polars", "apache spark", "pyspark",
+            "delta lake", "nats jetstream", "mcp", "cedar", "django", "fastapi", "flask", "asyncio",
+        }
+        has_python_data_signal = bool(posting_techs & python_data_signals) or any(
+            self._tech_in_text(sig, body_text) for sig in ("django", "fastapi", "flask", "asyncio", "mcp", "datafusion", "polars")
+        )
+        if competing_hits >= 2 and not has_rust_or_cpp and not has_python_data_signal:
+            return True
+        if req_text:
+            req_competing = sum(1 for tok in competing_body_tokens if self._tech_in_text(tok, req_text))
+            req_target = sum(1 for lang in target_code_langs if self._tech_in_text(lang, req_text))
+            if req_competing >= 1 and req_target == 0:
                 return True
         return False
 
@@ -586,274 +647,211 @@ class JobFilterAgent:
         print(f"[AGENT] Total raw postings ingested across all active streams: {len(live_postings)}")
         return live_postings
 
+    def _ingest_jobspy_df(self, df: Any, default_loc: str, source_label: str) -> List[JobPosting]:
+        """Normalizes a JobSpy DataFrame across LinkedIn, Indeed, and Naukri consistently."""
+        results: List[JobPosting] = []
+        if df is None or getattr(df, "empty", True):
+            return results
+        for _, row in df.iterrows():
+            def _cell(key: str) -> str:
+                val = row.get(key)
+                if val is None or (isinstance(val, float) and val != val):
+                    return ""
+                s = str(val).strip()
+                return "" if s.lower() in ("nan", "none", "nat") else s
+
+            title = _cell("title")
+            comp = _cell("company")
+            raw_loc = _cell("location") or default_loc
+            url = _cell("job_url_direct") or _cell("job_url")
+            desc = _cell("description")
+            exp_range = _cell("experience_range")
+            wfh_type = _cell("work_from_home_type").lower()
+            posted_str = self._normalize_date_posted(row.get("date_posted"))
+
+            if not title or not url.startswith("http") or self._is_excluded_role(title):
+                continue
+            if not any(k in title.lower() for k in ["engineer", "developer", "backend", "software", "systems", "data"]):
+                continue
+
+            full_text = f"{title} {comp} {raw_loc} {exp_range} {desc}"
+            stack = self._extract_matching_stack(full_text)
+            specs = self._extract_matching_specs(full_text)
+            sde_info = self._generate_sde_rationale(title, comp, stack, specs, source_label)
+            is_dream = self._is_dream_company(comp)
+            reqs = self._extract_key_requirements_from_jd(desc)
+
+            is_remote_flag = str(row.get("is_remote", "")).lower() == "true"
+            if "hybrid" in raw_loc.lower() or "hybrid" in wfh_type:
+                work_model = "Hybrid"
+            elif is_remote_flag or "remote" in raw_loc.lower() or "remote" in wfh_type:
+                work_model = "Remote"
+            else:
+                work_model = "On-site"
+
+            results.append(JobPosting(
+                company=comp,
+                title=title,
+                location=raw_loc,
+                work_model=work_model,
+                date_posted=posted_str,
+                tech_stack=stack,
+                specializations=specs,
+                experience_range=exp_range or "1-3 YOE",
+                match_rationale=sde_info["rationale"],
+                apply_url=url,
+                is_dream_company=is_dream,
+                source=source_label,
+                sde_competencies=sde_info["competencies"],
+                description=f"{exp_range} {desc}".strip(),
+                extracted_requirements=reqs,
+                verified_yoe="1–3 YOE (Verified)",
+            ))
+        return results
+
+    def _build_portal_queries(self, max_queries: int = 4) -> List[Tuple[str, str]]:
+        """Generates targeted (role, city) pairs across configured target_roles & target_locations."""
+        roles = [r.strip() for r in (self.target_roles or ["Python Backend Engineer", "Backend Engineer"]) if r.strip()]
+        locs = [l.strip() for l in (self.target_locations or ["Bengaluru"]) if l.strip()]
+        pairs: List[Tuple[str, str]] = []
+        primary_loc = locs[0]
+        primary_role = roles[0]
+        # Cover top roles in primary hub first, then top role across remaining target cities
+        for r in roles[:3]:
+            pairs.append((r, primary_loc))
+        for city in locs[1:]:
+            pairs.append((primary_role, city))
+        # Deduplicate while preserving order
+        seen_p = set()
+        out: List[Tuple[str, str]] = []
+        for pair in pairs:
+            if pair not in seen_p:
+                seen_p.add(pair)
+                out.append(pair)
+        return out[:max_queries]
+
     def _fetch_from_linkedin(self) -> List[JobPosting]:
-        """
-        Streams direct, active SDE / Backend Engineering job postings from LinkedIn
-        with direct https://in.linkedin.com/jobs/view/... application URLs and full JD checks.
-        """
-        postings = []
-        primary_role = self.target_roles[0] if self.target_roles else "Backend Engineer"
-        loc = self.target_locations[0] if self.target_locations else "Bengaluru"
-        
-        # 1. Attempt JobSpy ingestion for LinkedIn with full JD description scraping
+        """Streams active SDE / Backend Engineering job postings from LinkedIn across top queries."""
+        postings: List[JobPosting] = []
+        pairs = self._build_portal_queries(max_queries=2)
+        hours_old = max(1, int(self.criteria.get("max_recency_days", 14)) * 24)
+
         if HAS_JOBSPY:
-            try:
-                hours_old = max(1, int(self.criteria.get("max_recency_days", 14)) * 24)
-                df = scrape_jobs(
-                    site_name=["linkedin"],
-                    search_term=primary_role,
-                    location=f"{loc}, India",
-                    results_wanted=10,
-                    hours_old=hours_old,
-                    fetch_description=True
-                )
-                if df is not None and not df.empty:
-                    for _, row in df.iterrows():
-                        title = str(row.get('title', '')).strip()
-                        comp = str(row.get('company', '')).strip()
-                        raw_loc = str(row.get('location', loc)).strip()
-                        url = str(row.get('job_url', '')).strip()
-                        desc = str(row.get('description', '')).strip()
-                        posted_str = self._normalize_date_posted(row.get('date_posted'))
-                        
-                        if not title or not url or self._is_excluded_role(title):
-                            continue
-                            
-                        if not any(k in title.lower() for k in ["engineer", "developer", "backend", "software", "systems", "data"]):
-                            continue
+            for role, loc in pairs:
+                try:
+                    df = scrape_jobs(
+                        site_name=["linkedin"],
+                        search_term=role,
+                        location=f"{loc}, India",
+                        results_wanted=8,
+                        hours_old=hours_old,
+                        fetch_description=True,
+                    )
+                    postings.extend(self._ingest_jobspy_df(df, loc, "LinkedIn Verified"))
+                except Exception:
+                    pass
 
-                        full_text = f"{title} {comp} {raw_loc} {desc}"
-                        stack = self._extract_matching_stack(full_text)
-                        specs = self._extract_matching_specs(full_text)
-                        sde_info = self._generate_sde_rationale(title, comp, stack, specs, "LinkedIn Verified")
-                        is_dream = self._is_dream_company(comp)
-                        reqs = self._extract_key_requirements_from_jd(desc)
-
-                        postings.append(JobPosting(
-                            company=comp,
-                            title=title,
-                            location=loc,
-                            work_model="Hybrid" if "hybrid" in raw_loc.lower() else "Remote" if "remote" in raw_loc.lower() else "On-site",
-                            date_posted=posted_str,
-                            tech_stack=stack,
-                            specializations=specs,
-                            experience_range="1-3 YOE",
-                            match_rationale=sde_info["rationale"],
-                            apply_url=url,
-                            is_dream_company=is_dream,
-                            source="LinkedIn Verified",
-                            sde_competencies=sde_info["competencies"],
-                            description=desc,
-                            extracted_requirements=reqs,
-                            verified_yoe="1–3 YOE (Verified)"
-                        ))
-            except Exception:
-                pass
-
-        # 2. Resilient fallback to LinkedIn Guest Jobs Search API
+        # Resilient fallback to LinkedIn Guest Jobs Search API if JobSpy returned few hits
         if len(postings) < 3:
-            try:
-                headers = {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                }
-                q_encoded = urllib.parse.quote(primary_role)
-                loc_encoded = urllib.parse.quote(loc)
-                guest_url = f"https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={q_encoded}&location={loc_encoded}&start=0"
-                
-                req = urllib.request.Request(guest_url, headers=headers)
-                with urllib.request.urlopen(req, timeout=6) as resp:
-                    page_html = resp.read().decode('utf-8', errors='ignore')
-                    items = page_html.split('<li')
-                    for it in items[1:10]:
-                        t_match = re.search(r'<h3 class="base-search-card__title">([\s\S]*?)</h3>', it)
-                        title = html_lib.unescape(t_match.group(1)).strip() if t_match else ""
-                        
-                        c_match = re.search(r'<h4 class="base-search-card__subtitle">([\s\S]*?)</h4>', it)
-                        company = ""
-                        if c_match:
-                            c_text = re.sub(r'<[^>]+>', '', c_match.group(1))
-                            company = html_lib.unescape(c_text).strip()
-                            
-                        l_match = re.search(r'<span class="job-search-card__location">([\s\S]*?)</span>', it)
-                        location = html_lib.unescape(l_match.group(1)).strip() if l_match else loc
-                        
-                        link_match = re.search(r'<a class="base-card__full-link[^"]*"[^>]*href="([^"]+)"', it)
-                        link = link_match.group(1).split('?')[0].strip() if link_match else ""
-                        time_match = re.search(r'<time[^>]*datetime="([^"]+)"', it)
-                        posted_str = self._normalize_date_posted(time_match.group(1) if time_match else None)
-                        
-                        if not title or not link or self._is_excluded_role(title):
-                            continue
-                            
-                        if not any(k in title.lower() for k in ["engineer", "developer", "backend", "software", "systems", "data"]):
-                            continue
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            }
+            for role, loc in pairs:
+                try:
+                    q_encoded = urllib.parse.quote(role)
+                    loc_encoded = urllib.parse.quote(loc)
+                    guest_url = f"https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={q_encoded}&location={loc_encoded}&start=0"
+                    req = urllib.request.Request(guest_url, headers=headers)
+                    with urllib.request.urlopen(req, timeout=6) as resp:
+                        page_html = resp.read().decode('utf-8', errors='ignore')
+                        for it in page_html.split('<li')[1:8]:
+                            t_match = re.search(r'<h3 class="base-search-card__title">([\s\S]*?)</h3>', it)
+                            title = html_lib.unescape(t_match.group(1)).strip() if t_match else ""
+                            c_match = re.search(r'<h4 class="base-search-card__subtitle">([\s\S]*?)</h4>', it)
+                            company = html_lib.unescape(re.sub(r'<[^>]+>', '', c_match.group(1))).strip() if c_match else ""
+                            l_match = re.search(r'<span class="job-search-card__location">([\s\S]*?)</span>', it)
+                            location = html_lib.unescape(l_match.group(1)).strip() if l_match else loc
+                            link_match = re.search(r'<a class="base-card__full-link[^"]*"[^>]*href="([^"]+)"', it)
+                            link = link_match.group(1).split('?')[0].strip() if link_match else ""
+                            time_match = re.search(r'<time[^>]*datetime="([^"]+)"', it)
+                            posted_str = self._normalize_date_posted(time_match.group(1) if time_match else None)
 
-                        full_text = f"{title} {company} {location}"
-                        stack = self._extract_matching_stack(full_text)
-                        specs = self._extract_matching_specs(full_text)
-                        sde_info = self._generate_sde_rationale(title, company, stack, specs, "LinkedIn Verified")
-                        is_dream = self._is_dream_company(company)
+                            if not title or not link or self._is_excluded_role(title):
+                                continue
+                            if not any(k in title.lower() for k in ["engineer", "developer", "backend", "software", "systems", "data"]):
+                                continue
 
-                        postings.append(JobPosting(
-                            company=company,
-                            title=title,
-                            location=loc,
-                            work_model="Hybrid",
-                            date_posted=posted_str,
-                            tech_stack=stack,
-                            specializations=specs,
-                            experience_range="1-3 YOE",
-                            match_rationale=sde_info["rationale"],
-                            apply_url=link,
-                            is_dream_company=is_dream,
-                            source="LinkedIn Verified",
-                            sde_competencies=sde_info["competencies"],
-                            description=f"Software development opportunity at {company}",
-                            extracted_requirements=[
-                                "Software development and scalable backend microservices",
-                                "Relational database modeling and transactional processing",
-                                "API development and distributed systems design"
-                            ],
-                            verified_yoe="1–3 YOE (Verified)"
-                        ))
-            except Exception:
-                pass
+                            full_text = f"{title} {company} {location}"
+                            stack = self._extract_matching_stack(full_text)
+                            specs = self._extract_matching_specs(full_text)
+                            sde_info = self._generate_sde_rationale(title, company, stack, specs, "LinkedIn Verified")
+                            postings.append(JobPosting(
+                                company=company,
+                                title=title,
+                                location=location,
+                                work_model="Hybrid",
+                                date_posted=posted_str,
+                                tech_stack=stack,
+                                specializations=specs,
+                                experience_range="1-3 YOE",
+                                match_rationale=sde_info["rationale"],
+                                apply_url=link,
+                                is_dream_company=self._is_dream_company(company),
+                                source="LinkedIn Verified",
+                                sde_competencies=sde_info["competencies"],
+                                description=f"Software development opportunity at {company}",
+                                extracted_requirements=[
+                                    "Software development and scalable backend microservices",
+                                    "Relational database modeling and transactional processing",
+                                    "API development and distributed systems design",
+                                ],
+                                verified_yoe="1–3 YOE (Verified)",
+                            ))
+                except Exception:
+                    pass
 
         return postings
 
     def _fetch_from_indeed(self) -> List[JobPosting]:
-        """
-        Streams direct, active SDE / Backend Engineering job postings from Indeed
-        with direct https://in.indeed.com/viewjob?... application URLs and full JD checks.
-        """
-        postings = []
+        """Streams active SDE / Backend Engineering job postings from Indeed across configured roles & cities."""
         if not HAS_JOBSPY:
-            return postings
-
-        primary_role = self.target_roles[0] if self.target_roles else "Backend Engineer"
-        loc = self.target_locations[0] if self.target_locations else "Bengaluru"
-        
-        try:
-            hours_old = max(1, int(self.criteria.get("max_recency_days", 14)) * 24)
-            df = scrape_jobs(
-                site_name=["indeed"],
-                search_term=primary_role,
-                location=f"{loc}, India",
-                country_indeed='India',
-                results_wanted=10,
-                hours_old=hours_old,
-                fetch_description=True
-            )
-            if df is not None and not df.empty:
-                for _, row in df.iterrows():
-                    title = str(row.get('title', '')).strip()
-                    comp = str(row.get('company', '')).strip()
-                    raw_loc = str(row.get('location', loc)).strip()
-                    url = str(row.get('job_url', '')).strip()
-                    desc = str(row.get('description', '')).strip()
-                    posted_str = self._normalize_date_posted(row.get('date_posted'))
-                    
-                    if not title or not url or self._is_excluded_role(title):
-                        continue
-                        
-                    if not any(k in title.lower() for k in ["engineer", "developer", "backend", "software", "systems", "data"]):
-                        continue
-
-                    full_text = f"{title} {comp} {raw_loc} {desc}"
-                    stack = self._extract_matching_stack(full_text)
-                    specs = self._extract_matching_specs(full_text)
-                    sde_info = self._generate_sde_rationale(title, comp, stack, specs, "Indeed Direct")
-                    is_dream = self._is_dream_company(comp)
-                    reqs = self._extract_key_requirements_from_jd(desc)
-
-                    postings.append(JobPosting(
-                        company=comp,
-                        title=title,
-                        location=loc,
-                        work_model="Hybrid" if "hybrid" in raw_loc.lower() else "Remote" if "remote" in raw_loc.lower() else "On-site",
-                        date_posted=posted_str,
-                        tech_stack=stack,
-                        specializations=specs,
-                        experience_range="1-3 YOE",
-                        match_rationale=sde_info["rationale"],
-                        apply_url=url,
-                        is_dream_company=is_dream,
-                        source="Indeed Direct",
-                        sde_competencies=sde_info["competencies"],
-                        description=desc,
-                        extracted_requirements=reqs,
-                        verified_yoe="1–3 YOE (Verified)"
-                    ))
-        except Exception:
-            pass
-
+            return []
+        postings: List[JobPosting] = []
+        hours_old = max(1, int(self.criteria.get("max_recency_days", 14)) * 24)
+        for role, loc in self._build_portal_queries(max_queries=4):
+            try:
+                df = scrape_jobs(
+                    site_name=["indeed"],
+                    search_term=role,
+                    location=f"{loc}, India",
+                    country_indeed='India',
+                    results_wanted=8,
+                    hours_old=hours_old,
+                    fetch_description=True,
+                )
+                postings.extend(self._ingest_jobspy_df(df, loc, "Indeed Direct"))
+            except Exception:
+                pass
         return postings
 
     def _fetch_from_naukri(self) -> List[JobPosting]:
-        """
-        Streams direct, active SDE / Backend Engineering job postings from Naukri
-        with direct https://www.naukri.com/job-listings-... application URLs and full JD checks.
-        """
-        postings = []
+        """Streams active SDE / Backend Engineering job postings from Naukri across configured roles & cities."""
         if not HAS_JOBSPY:
-            return postings
-
-        primary_role = self.target_roles[0] if self.target_roles else "Backend Engineer"
-        loc = self.target_locations[0] if self.target_locations else "Bengaluru"
-        
-        try:
-            df = scrape_jobs(
-                site_name=["naukri"],
-                search_term=primary_role,
-                location=loc,
-                results_wanted=10,
-                fetch_description=True
-            )
-            if df is not None and not df.empty:
-                for _, row in df.iterrows():
-                    title = str(row.get('title', '')).strip()
-                    comp = str(row.get('company', '')).strip()
-                    raw_loc = str(row.get('location', loc)).strip()
-                    url = str(row.get('job_url', '')).strip()
-                    desc = str(row.get('description', '')).strip()
-                    exp_range = str(row.get('experience_range', '')).strip()
-                    posted_str = self._normalize_date_posted(row.get('date_posted'))
-                    
-                    if not title or not url or self._is_excluded_role(title):
-                        continue
-                        
-                    if not any(k in title.lower() for k in ["engineer", "developer", "backend", "software", "systems", "data"]):
-                        continue
-
-                    full_text = f"{title} {comp} {raw_loc} {exp_range} {desc}"
-                    stack = self._extract_matching_stack(full_text)
-                    specs = self._extract_matching_specs(full_text)
-                    sde_info = self._generate_sde_rationale(title, comp, stack, specs, "Naukri Portal")
-                    is_dream = self._is_dream_company(comp)
-                    reqs = self._extract_key_requirements_from_jd(desc)
-
-                    postings.append(JobPosting(
-                        company=comp,
-                        title=title,
-                        location=loc,
-                        work_model="Hybrid" if "hybrid" in raw_loc.lower() else "Remote" if "remote" in raw_loc.lower() else "On-site",
-                        date_posted=posted_str,
-                        tech_stack=stack,
-                        specializations=specs,
-                        experience_range=exp_range or "1-3 YOE",
-                        match_rationale=sde_info["rationale"],
-                        apply_url=url,
-                        is_dream_company=is_dream,
-                        source="Naukri Portal",
-                        sde_competencies=sde_info["competencies"],
-                        description=f"{exp_range} {desc}",
-                        extracted_requirements=reqs,
-                        verified_yoe="1–3 YOE (Verified)"
-                    ))
-        except Exception:
-            pass
-
+            return []
+        postings: List[JobPosting] = []
+        for role, loc in self._build_portal_queries(max_queries=4):
+            try:
+                df = scrape_jobs(
+                    site_name=["naukri"],
+                    search_term=role,
+                    location=loc,
+                    results_wanted=8,
+                    fetch_description=True,
+                )
+                postings.extend(self._ingest_jobspy_df(df, loc, "Naukri Portal"))
+            except Exception:
+                pass
         return postings
 
     def _fetch_from_dream_companies_ats(self) -> List[JobPosting]:
@@ -890,8 +888,7 @@ class JobFilterAgent:
                             title_lower = title.lower()
                             if any(k in title_lower for k in ["backend", "software", "data", "engineer", "systems", "infra", "ai", "platform", "developer"]):
                                 loc_lower = loc.lower()
-                                is_loc_match = any(l.lower() in loc_lower for l in self.target_locations) or "india" in loc_lower or "remote" in loc_lower
-                                if is_loc_match:
+                                if self._is_target_location(loc):
                                     work_model = "Remote" if "remote" in loc_lower else "Hybrid" if "hybrid" in loc_lower else "On-site"
                                     loc_clean = "Bengaluru" if any(b in loc_lower for b in ["bengaluru", "bangalore"]) else loc if loc else "Bengaluru"
                                     full_text = f"{title} {loc} {comp_name} {clean_desc}"
@@ -941,8 +938,7 @@ class JobFilterAgent:
                             title_lower = title.lower()
                             if any(k in title_lower for k in ["backend", "software", "data", "engineer", "systems", "infra", "ai", "platform", "developer"]):
                                 loc_lower = loc.lower()
-                                is_loc_match = any(l.lower() in loc_lower for l in self.target_locations) or "india" in loc_lower or "remote" in loc_lower or not loc
-                                if is_loc_match:
+                                if self._is_target_location(loc):
                                     work_model = "Remote" if "remote" in loc_lower else "Hybrid" if "hybrid" in loc_lower else "On-site"
                                     loc_clean = "Bengaluru" if any(b in loc_lower for b in ["bengaluru", "bangalore"]) else loc if loc else "Bengaluru"
                                     full_text = f"{title} {loc} {comp_name} {clean_desc}"
@@ -991,7 +987,7 @@ class JobFilterAgent:
                             title_lower = title.lower()
                             if any(k in title_lower for k in ["backend", "software", "data", "engineer", "systems", "infra", "ai"]):
                                 loc_lower = loc.lower()
-                                if any(l.lower() in loc_lower for l in self.target_locations) or "india" in loc_lower or "remote" in loc_lower:
+                                if self._is_target_location(loc):
                                     work_model = "Remote" if "remote" in loc_lower else "Hybrid"
                                     full_text = f"{title} {loc} {comp_name} {desc}"
                                     stack = self._extract_matching_stack(full_text)
@@ -1041,7 +1037,7 @@ class JobFilterAgent:
                             loc = ", ".join(p for p in [city, country] if p)
                             loc_lower = loc.lower()
                             is_remote = bool(loc_obj.get("remote"))
-                            if not (any(l.lower() in loc_lower for l in self.target_locations) or "india" in loc_lower or country.lower() == "in" or is_remote):
+                            if not self._is_target_location("Remote" if is_remote else loc):
                                 continue
 
                             job_id = j.get("id", "")
@@ -1500,12 +1496,9 @@ class JobFilterAgent:
         if allowed_models and posting_model not in allowed_models and "all" not in allowed_models:
             return False
         
-        # 2. Location Check
-        target_locs = [loc.lower() for loc in self.target_locations]
-        if target_locs:
-            posting_loc_lower = posting.location.lower()
-            if not any(loc in posting_loc_lower for loc in target_locs) and "remote" not in posting_loc_lower and "india" not in posting_loc_lower:
-                return False
+        # 2. Strict City Location Check
+        if not self._is_target_location(posting.location):
+            return False
 
         # 3. Recency Verification (within max_recency_days)
         try:
@@ -1516,13 +1509,17 @@ class JobFilterAgent:
         except ValueError:
             pass
 
-        # 4. Language & Tech Stack Check
+        # 4. Language & Competing-Stack Gate (must match a real code language, not SQL-only / Java / Node)
         if self.primary_languages:
-            primary_langs = [lang.lower() for lang in self.primary_languages]
+            code_langs = [lang.lower() for lang in self.primary_languages if lang.lower() != "sql"] or [
+                lang.lower() for lang in self.primary_languages
+            ]
             posting_techs = [t.lower() for t in posting.tech_stack]
-            has_primary = any(lang in posting_techs or any(lang in t for t in posting_techs) for lang in primary_langs)
-            if not has_primary and not posting.is_dream_company:
+            has_code_lang = any(lang in posting_techs for lang in code_langs)
+            if not has_code_lang and not posting.is_dream_company:
                 return False
+        if self._is_competing_stack_primary(posting):
+            return False
 
         # 5. Strict Role Exclusion: SRE, DevOps, Ops, Support, Senior Titles
         if self._is_excluded_role(posting.title):
@@ -1534,8 +1531,8 @@ class JobFilterAgent:
         yoe_info = self._extract_yoe_requirement(combined_text)
         if yoe_info:
             min_found, max_found, phrase = yoe_info
-            # Strictly reject if min required exceeds max_yoe, or senior upper-end (e.g. 3-8 yrs) when max_yoe <= 3
-            if min_found > self.max_yoe or (self.max_yoe <= 3 and min_found >= 3 and 6 <= max_found < 99):
+            # Reject min > max_yoe, senior upper-end (e.g. 3-8 yrs), or sub-min-YOE fresher bands (0-0 / 0-1)
+            if min_found > self.max_yoe or max_found < self.min_yoe or (self.max_yoe <= 3 and min_found >= 3 and 6 <= max_found < 99):
                 return False
             # Update posting verified YOE range
             posting.verified_yoe = f"{phrase} (Verified)"
