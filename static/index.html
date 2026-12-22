@@ -239,9 +239,9 @@
       margin-left: auto; flex-shrink: 0;
     }
     .header-btns { display: flex; align-items: center; gap: 8px; flex-shrink: 0; white-space: nowrap; }
-    .header-search { position: relative; width: 200px; max-width: 100%; }
-    .header-search input { width: 100%; padding-left: 30px; }
-    .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 13px; pointer-events: none; }
+    .header-search { position: relative; width: 215px; max-width: 100%; }
+    .header-search input#globalSearch { width: 100%; padding-left: 34px; }
+    .search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 13px; pointer-events: none; line-height: 1; }
     @media (max-width: 820px) {
       .workspace-header { flex-wrap: wrap; }
       .header-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
@@ -667,6 +667,10 @@
               <div class="grid-2">
                 <div class="field"><label>Allowed Work Models</label><div id="chipAllowedModels" class="tag-editor"></div></div>
                 <div class="field"><label>Excluded Work Models</label><div id="chipExcludedModels" class="tag-editor"></div></div>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label>Priority / Niche Skills (Search &amp; Score Boost)</label><div id="chipPrioritySkills" class="tag-editor"></div></div>
+                <div class="field"><label>Priority Skill Boost (+pts body / 1.55× title)</label><input id="cfgPriorityBoost" type="number" step="0.5" min="0" max="20" /></div>
               </div>
               <div class="field"><label>Primary Languages</label><div id="chipLangs" class="tag-editor"></div></div>
               <div class="field"><label>Core Technologies</label><div id="chipTechs" class="tag-editor"></div></div>
@@ -1722,6 +1726,8 @@
       initChipEditor("chipLocations", sc.target_locations || []);
       initChipEditor("chipAllowedModels", sc.allowed_work_models || []);
       initChipEditor("chipExcludedModels", sc.excluded_work_models || []);
+      initChipEditor("chipPrioritySkills", sc.priority_skills || []);
+      document.getElementById("cfgPriorityBoost").value = sc.priority_skill_boost ?? 5.5;
       initChipEditor("chipLangs", sc.primary_languages || []);
       initChipEditor("chipTechs", sc.core_technologies || []);
       document.getElementById("cfgSpecs").value = (sc.specializations || []).join("\n");
@@ -1843,6 +1849,8 @@
               max_portal_matches: Math.max(0, Number(document.getElementById("cfgMaxPortalCards").value ?? 3)),
               max_total_matches: Math.max(1, Number(document.getElementById("cfgMaxTotalCards").value || 7)),
               top_sort_by: document.getElementById("cfgTopSortBy").value || "score",
+              priority_skills: chipStores["chipPrioritySkills"] || [],
+              priority_skill_boost: document.getElementById("cfgPriorityBoost").value === "" ? 5.5 : Math.max(0, Number(document.getElementById("cfgPriorityBoost").value)),
               primary_languages: chipStores["chipLangs"] || [],
               core_technologies: chipStores["chipTechs"] || [],
               specializations: document.getElementById("cfgSpecs").value.split("\n").map(s => s.trim()).filter(Boolean),

@@ -125,6 +125,7 @@
       "l3",
       "qa",
       "quality assurance",
+      "quality engineer",
       "test engineer",
       "sdeta",
       "maintenance",
@@ -148,6 +149,10 @@
     "max_total_matches": 7,
     "top_sort_by": "score",
     "blocked_companies": [],
+    "priority_skills": [
+      "Rust"
+    ],
+    "priority_skill_boost": 5.5,
     "target_roles": [
       "Python Backend Engineer",
       "Rust Engineer",

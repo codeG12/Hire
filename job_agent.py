@@ -39,6 +39,7 @@ import os
 import sys
 import json
 import re
+import time
 import html as html_lib
 import smtplib
 import urllib.request
@@ -209,6 +210,10 @@ class JobFilterAgent:
         self.blocked_companies = [
             str(c).strip().lower() for c in self.criteria.get("blocked_companies", []) if str(c).strip()
         ]
+        self.priority_skills = [
+            str(s).strip() for s in self.criteria.get("priority_skills", []) if str(s).strip()
+        ]
+        self.priority_skill_boost = max(0.0, float(self.criteria.get("priority_skill_boost", 5.5)))
         self.max_dream_matches = max(0, int(self.criteria.get("max_dream_matches", 4)))
         self.max_portal_matches = max(0, int(self.criteria.get("max_portal_matches", 3)))
         self.max_total_matches = max(
@@ -471,8 +476,23 @@ class JobFilterAgent:
 
     def _extract_matching_stack(self, text: str) -> List[str]:
         text_lower = text.lower()
-        all_techs = self.primary_languages + self.core_technologies
+        seen_lower = set()
+        all_techs = []
+        for t in self.priority_skills + self.primary_languages + self.core_technologies:
+            tl = t.lower()
+            if tl not in seen_lower:
+                seen_lower.add(tl)
+                all_techs.append(t)
         return [t for t in all_techs if self._tech_in_text(t, text_lower)]
+
+    def _matches_role_or_priority(self, title: str, text: str = "") -> bool:
+        title_lower = (title or "").lower()
+        if any(k in title_lower for k in ("engineer", "developer", "backend", "software", "systems", "data")):
+            return True
+        if self.priority_skills:
+            blob = f"{title_lower} {(text or '').lower()}"
+            return any(self._tech_in_text(ps, blob) for ps in self.priority_skills)
+        return False
 
     def _extract_matching_specs(self, text: str) -> List[str]:
         text_lower = text.lower()
@@ -525,6 +545,53 @@ class JobFilterAgent:
         if "remote" in loc_lower and "remote" not in excluded_models:
             return True
         return False
+
+    _STATE_TO_CITIES = {
+        "ka": {"bengaluru", "bangalore", "blr"},
+        "karnataka": {"bengaluru", "bangalore", "blr"},
+        "tn": {"chennai", "coimbatore"},
+        "tamil nadu": {"chennai", "coimbatore"},
+        "ts": {"hyderabad"},
+        "tg": {"hyderabad"},
+        "telangana": {"hyderabad"},
+    }
+
+    def _normalize_portal_location(
+        self, raw_loc: str, default_loc: str, title: str = "", desc: str = ""
+    ) -> str:
+        """Resolves state-only portal stubs like 'KA, IN' using title hints or the queried city."""
+        loc_clean = (raw_loc or "").strip()
+        if not loc_clean:
+            return default_loc
+        if self._is_target_location(loc_clean):
+            return loc_clean
+
+        m = re.match(
+            r'^\s*(ka|tn|ts|tg|karnataka|tamil nadu|telangana)\s*(?:,\s*(?:in|india))?\s*$',
+            loc_clean.lower(),
+        )
+        if not m:
+            return loc_clean
+
+        state_cities = self._STATE_TO_CITIES.get(m.group(1), set())
+        title_desc = f"{title} {desc[:500]}".lower()
+        for target in self.target_locations:
+            aliases = (
+                ["bengaluru", "bangalore", "blr"]
+                if target.lower() in ("bengaluru", "bangalore")
+                else [target.lower()]
+            )
+            if any(
+                re.search(r'(?<![a-z])' + re.escape(a) + r'(?![a-z])', title_desc)
+                for a in aliases
+            ):
+                if target.lower() in state_cities or not state_cities:
+                    return f"{target} ({loc_clean})"
+
+        default_lower = (default_loc or "").strip().lower()
+        if default_lower in state_cities:
+            return f"{default_loc} ({loc_clean})"
+        return loc_clean
 
     def _is_excluded_role(self, title: str) -> bool:
         """Strictly detects and excludes SRE, IT Operations, L1/L2/L3 support, and non-dev roles."""
@@ -662,16 +729,16 @@ class JobFilterAgent:
 
             title = _cell("title")
             comp = _cell("company")
-            raw_loc = _cell("location") or default_loc
             url = _cell("job_url_direct") or _cell("job_url")
             desc = _cell("description")
+            raw_loc = self._normalize_portal_location(_cell("location"), default_loc, title, desc)
             exp_range = _cell("experience_range")
             wfh_type = _cell("work_from_home_type").lower()
             posted_str = self._normalize_date_posted(row.get("date_posted"))
 
-            if not title or not url.startswith("http") or self._is_excluded_role(title):
+            if not comp or not title or not url.startswith("http") or self._is_excluded_role(title):
                 continue
-            if not any(k in title.lower() for k in ["engineer", "developer", "backend", "software", "systems", "data"]):
+            if not self._matches_role_or_priority(title, desc):
                 continue
 
             full_text = f"{title} {comp} {raw_loc} {exp_range} {desc}"
@@ -709,41 +776,76 @@ class JobFilterAgent:
             ))
         return results
 
-    def _build_portal_queries(self, max_queries: int = 4) -> List[Tuple[str, str]]:
-        """Generates targeted (role, city) pairs across configured target_roles & target_locations."""
+    def _build_portal_queries(self, max_queries: int = 5) -> List[Tuple[str, str]]:
+        """Generates targeted (role, city) pairs, balancing priority_skills across target cities."""
         roles = [r.strip() for r in (self.target_roles or ["Python Backend Engineer", "Backend Engineer"]) if r.strip()]
         locs = [l.strip() for l in (self.target_locations or ["Bengaluru"]) if l.strip()]
         pairs: List[Tuple[str, str]] = []
         primary_loc = locs[0]
-        primary_role = roles[0]
-        # Cover top roles in primary hub first, then top role across remaining target cities
-        for r in roles[:3]:
-            pairs.append((r, primary_loc))
-        for city in locs[1:]:
-            pairs.append((primary_role, city))
-        # Deduplicate while preserving order
+
+        if self.priority_skills:
+            top_prio = self.priority_skills[0]
+            pairs.append((f"{top_prio} Engineer", primary_loc))
+            pairs.append((roles[0], primary_loc))
+            for city in locs[1:]:
+                pairs.append((f"{top_prio} Engineer", city))
+            pairs.append((f"{top_prio} Backend", primary_loc))
+            for ps in self.priority_skills[1:3]:
+                pairs.append((f"{ps} Engineer", primary_loc))
+            for r in roles[1:]:
+                pairs.append((r, primary_loc))
+        else:
+            for r in roles[:3]:
+                pairs.append((r, primary_loc))
+            for city in locs[1:]:
+                pairs.append((roles[0], city))
+
         seen_p = set()
         out: List[Tuple[str, str]] = []
         for pair in pairs:
-            if pair not in seen_p:
-                seen_p.add(pair)
+            key = (pair[0].lower(), pair[1].lower())
+            if key not in seen_p:
+                seen_p.add(key)
                 out.append(pair)
         return out[:max_queries]
+
+    @staticmethod
+    def _fetch_linkedin_guest_description(job_url: str, headers: Dict[str, str]) -> str:
+        """Fetches the full JD body from LinkedIn's public Guest jobPosting endpoint when available."""
+        m = re.search(r'-(\d{7,})/?$', job_url or "")
+        if not m:
+            return ""
+        detail_url = f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{m.group(1)}"
+        try:
+            req = urllib.request.Request(detail_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                detail_html = resp.read().decode('utf-8', errors='ignore')
+            body_m = re.search(
+                r'<div[^>]*class="[^"]*show-more-less-html__markup[^"]*"[^>]*>([\s\S]*?)</div>',
+                detail_html,
+            )
+            raw_body = body_m.group(1) if body_m else detail_html
+            text = html_lib.unescape(re.sub(r'<[^>]+>', ' ', raw_body))
+            return re.sub(r'\s+', ' ', text).strip()
+        except Exception:
+            return ""
 
     def _fetch_from_linkedin(self) -> List[JobPosting]:
         """Streams active SDE / Backend Engineering job postings from LinkedIn across top queries."""
         postings: List[JobPosting] = []
-        pairs = self._build_portal_queries(max_queries=2)
+        pairs = self._build_portal_queries(max_queries=3)
         hours_old = max(1, int(self.criteria.get("max_recency_days", 14)) * 24)
 
         if HAS_JOBSPY:
-            for role, loc in pairs:
+            for idx, (role, loc) in enumerate(pairs):
+                if idx > 0:
+                    time.sleep(1.2)
                 try:
                     df = scrape_jobs(
                         site_name=["linkedin"],
                         search_term=role,
                         location=f"{loc}, India",
-                        results_wanted=8,
+                        results_wanted=5,
                         hours_old=hours_old,
                         fetch_description=True,
                     )
@@ -757,7 +859,10 @@ class JobFilterAgent:
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             }
-            for role, loc in pairs:
+            detail_fetches = 0
+            for idx, (role, loc) in enumerate(pairs):
+                if idx > 0:
+                    time.sleep(0.8)
                 try:
                     q_encoded = urllib.parse.quote(role)
                     loc_encoded = urllib.parse.quote(loc)
@@ -777,15 +882,27 @@ class JobFilterAgent:
                             time_match = re.search(r'<time[^>]*datetime="([^"]+)"', it)
                             posted_str = self._normalize_date_posted(time_match.group(1) if time_match else None)
 
-                            if not title or not link or self._is_excluded_role(title):
+                            if not company or not title or not link or self._is_excluded_role(title):
                                 continue
-                            if not any(k in title.lower() for k in ["engineer", "developer", "backend", "software", "systems", "data"]):
+                            if not self._matches_role_or_priority(title):
                                 continue
 
-                            full_text = f"{title} {company} {location}"
+                            guest_desc = ""
+                            if detail_fetches < 5:
+                                time.sleep(0.4)
+                                guest_desc = self._fetch_linkedin_guest_description(link, headers)
+                                detail_fetches += 1
+
+                            desc_text = guest_desc or f"Software development opportunity at {company}"
+                            full_text = f"{title} {company} {location} {desc_text}"
                             stack = self._extract_matching_stack(full_text)
                             specs = self._extract_matching_specs(full_text)
                             sde_info = self._generate_sde_rationale(title, company, stack, specs, "LinkedIn Verified")
+                            reqs = self._extract_key_requirements_from_jd(desc_text) if guest_desc else [
+                                "Software development and scalable backend microservices",
+                                "Relational database modeling and transactional processing",
+                                "API development and distributed systems design",
+                            ]
                             postings.append(JobPosting(
                                 company=company,
                                 title=title,
@@ -800,12 +917,8 @@ class JobFilterAgent:
                                 is_dream_company=self._is_dream_company(company),
                                 source="LinkedIn Verified",
                                 sde_competencies=sde_info["competencies"],
-                                description=f"Software development opportunity at {company}",
-                                extracted_requirements=[
-                                    "Software development and scalable backend microservices",
-                                    "Relational database modeling and transactional processing",
-                                    "API development and distributed systems design",
-                                ],
+                                description=desc_text,
+                                extracted_requirements=reqs,
                                 verified_yoe="1–3 YOE (Verified)",
                             ))
                 except Exception:
@@ -819,7 +932,7 @@ class JobFilterAgent:
             return []
         postings: List[JobPosting] = []
         hours_old = max(1, int(self.criteria.get("max_recency_days", 14)) * 24)
-        for role, loc in self._build_portal_queries(max_queries=4):
+        for role, loc in self._build_portal_queries(max_queries=6):
             try:
                 df = scrape_jobs(
                     site_name=["indeed"],
@@ -840,7 +953,7 @@ class JobFilterAgent:
         if not HAS_JOBSPY:
             return []
         postings: List[JobPosting] = []
-        for role, loc in self._build_portal_queries(max_queries=4):
+        for role, loc in self._build_portal_queries(max_queries=6):
             try:
                 df = scrape_jobs(
                     site_name=["naukri"],
@@ -1482,7 +1595,9 @@ class JobFilterAgent:
 
     def validate_posting(self, posting: JobPosting) -> bool:
         """Applies strict business logic filters against loaded config criteria and JD analysis."""
-        # 0. Skip paused Dream Companies and blocked companies across all streams
+        # 0. Require valid company name and skip paused/blocked companies across all streams
+        if not (posting.company or "").strip():
+            return False
         if self._is_paused_company(posting.company) or self._is_blocked_company(posting.company):
             return False
 
@@ -1509,14 +1624,17 @@ class JobFilterAgent:
         except ValueError:
             pass
 
-        # 4. Language & Competing-Stack Gate (must match a real code language, not SQL-only / Java / Node)
-        if self.primary_languages:
+        # 4. Language & Competing-Stack Gate (must match a real code language or priority_skill)
+        if self.primary_languages or self.priority_skills:
             code_langs = [lang.lower() for lang in self.primary_languages if lang.lower() != "sql"] or [
                 lang.lower() for lang in self.primary_languages
             ]
+            priority_set = {ps.lower() for ps in self.priority_skills}
             posting_techs = [t.lower() for t in posting.tech_stack]
-            has_code_lang = any(lang in posting_techs for lang in code_langs)
-            if not has_code_lang and not posting.is_dream_company:
+            has_code_or_prio = any(lang in posting_techs for lang in code_langs) or any(
+                ps in posting_techs for ps in priority_set
+            )
+            if not has_code_or_prio and not posting.is_dream_company:
                 return False
         if self._is_competing_stack_primary(posting):
             return False
@@ -1587,7 +1705,21 @@ class JobFilterAgent:
                 in_title = self._spec_matches_text(spec, title_lower)
                 spec_score += 6.0 if in_title else 4.5
 
-        score = round(lang_score + core_score + spec_score, 2)
+        # 4. Priority / Anchor Skill Bias (flat Option 1 boost: +boost body / +1.55x title, capped)
+        priority_score = 0.0
+        if self.priority_skills and self.priority_skill_boost > 0:
+            full_blob = f"{title_lower} {(posting.description or '').lower()} {' '.join(posting.extracted_requirements or []).lower()}"
+            for ps in self.priority_skills:
+                in_title = self._tech_in_text(ps, title_lower)
+                in_stack = ps.lower() in posting_techs or self._tech_in_text(ps, full_blob)
+                if in_title:
+                    priority_score += round(self.priority_skill_boost * 1.55, 2)
+                elif in_stack:
+                    priority_score += self.priority_skill_boost
+            prio_cap = max(14.0, round(self.priority_skill_boost * 2.5, 2))
+            priority_score = round(min(prio_cap, priority_score), 2)
+
+        score = round(lang_score + core_score + spec_score + priority_score, 2)
         fb_notes = []
 
         # 4. Negative Feedback Loop
@@ -1619,7 +1751,8 @@ class JobFilterAgent:
 
         # Strip old weight/feedback markers cleanly and attach fresh breakdown
         base_rat = re.sub(r'\s*\[(?:Weights|Feedback):[^\]]*\]', '', posting.match_rationale or "").strip()
-        weight_tag = f"[Weights: Lang +{lang_score:g} | Tech +{core_score:g} | Spec +{spec_score:g} = {score:g}]"
+        prio_part = f" | Prio +{priority_score:g}" if priority_score > 0 else ""
+        weight_tag = f"[Weights: Lang +{lang_score:g} | Tech +{core_score:g} | Spec +{spec_score:g}{prio_part} = {score:g}]"
         fb_tag = f" [Feedback: {'; '.join(fb_notes)}]" if fb_notes else ""
         posting.match_rationale = f"{base_rat} {weight_tag}{fb_tag}".strip()
 
