@@ -1127,6 +1127,24 @@
       await renderNewInspector();
     }
 
+    function renderRecruiterBox(j) {
+      const name = (j.recruiter_name || "").trim();
+      const role = (j.recruiter_role || "").trim();
+      const email = (j.recruiter_email || "").trim();
+      const url = (j.recruiter_url || "").trim();
+      if (!name && !role && !email && !url) return "";
+      return `
+        <div class="sub-box">
+          <div class="sub-title"><span>Hiring / Recruitment Contact</span>${role ? `<span class="tag tag-amber">${esc(role)}</span>` : ""}</div>
+          <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; font-size:12.5px; color:var(--text-secondary);">
+            ${name ? `<strong style="color:var(--text-primary);">${esc(name)}</strong>` : ""}
+            ${email ? `<a href="mailto:${esc(email)}" class="mono" style="color:#93c5fd;">${esc(email)}</a>` : ""}
+            ${url ? `<a href="${esc(url)}" target="_blank" class="btn btn-sm">LinkedIn ↗</a>` : ""}
+          </div>
+        </div>
+      `;
+    }
+
     async function renderNewInspector() {
       const pane = document.getElementById("newInspector");
       const j = newJobsCache.find(x => x.id === selectedNewJobId);
@@ -1159,6 +1177,7 @@
 
         ${comps ? `<div class="sub-box"><div class="sub-title"><span>SDE Competencies</span></div><div style="display:flex; flex-wrap:wrap; gap:6px;">${comps}</div></div>` : ""}
         ${reqs ? `<div class="sub-box"><div class="sub-title"><span>Screened JD Requirements</span></div><ol class="questions-list">${reqs}</ol></div>` : ""}
+        ${renderRecruiterBox(j)}
         <div class="sub-box">
           <div class="sub-title">
             <span>Match Rationale</span>
@@ -1188,7 +1207,8 @@
       const o = await api(`/api/outreach/generate/${jobId}`, { method: "POST", body: JSON.stringify({}) });
       await api(`/api/outreach/${o.id}/queue-mcp`, { method: "POST" });
       toast("Outreach drafted & queued for Gmail MCP!");
-      document.getElementById("newOutreachBox").innerHTML = `<pre class="code-box" style="color:#e4e4e7;">Subject: ${esc(o.subject)}\n\n${esc(o.body)}</pre>`;
+      const targetInfo = [o.recipient_name, o.recipient_email].filter(Boolean).join(" · ");
+      document.getElementById("newOutreachBox").innerHTML = `${targetInfo ? `<div style="margin-bottom:6px; color:#86efac;">To: ${esc(targetInfo)}</div>` : ""}<pre class="code-box" style="color:#e4e4e7;">Subject: ${esc(o.subject)}\n\n${esc(o.body)}</pre>`;
       await refreshStatsAndProfile();
     }
 
@@ -1256,6 +1276,7 @@
         </div>
 
         <div id="ins-followup" class="${activeInspectorPane === "followup" ? "" : "hidden"}">
+          ${renderRecruiterBox(j)}
           <div class="sub-box">
             <label class="switch-row" style="margin-bottom:12px;" onclick="document.getElementById('wsFollowSwitch').classList.toggle('on')">
               <span><strong>Got Followed Up</strong> (Manual or Gmail MCP Sync)</span>
@@ -1347,7 +1368,7 @@
         </div>
       `;
 
-      await Promise.all([loadInterviewRounds(j.id), loadInspectorOutreach(j.id)]);
+      await Promise.all([loadInterviewRounds(j.id), loadInspectorOutreach(j)]);
     }
 
     function switchInspectorPane(pane) {
@@ -1520,12 +1541,19 @@
     }
 
     // Inspector Cold Outreach
-    async function loadInspectorOutreach(jobId) {
+    async function loadInspectorOutreach(jobOrId) {
+      const job = typeof jobOrId === "object" ? jobOrId : appliedJobsCache.find(x => x.id === jobOrId);
+      const jobId = typeof jobOrId === "object" ? jobOrId.id : jobOrId;
       const list = await api(`/api/outreach?job_id=${jobId}`);
       if (list.length) {
         fillInspectorOutreach(list[0]);
       } else {
         activeOutreachId = null;
+        if (job && document.getElementById("outName")) {
+          document.getElementById("outName").value = job.recruiter_name || "";
+          document.getElementById("outRole").value = job.recruiter_role || "Engineering Manager";
+          document.getElementById("outEmail").value = job.recruiter_email || "";
+        }
       }
     }
     function fillInspectorOutreach(o) {

@@ -43,6 +43,10 @@ class JobCreateRequest(BaseModel):
     notes: str = ""
     followed_up: bool = False
     follow_up_notes: str = ""
+    recruiter_name: str = ""
+    recruiter_role: str = ""
+    recruiter_email: str = ""
+    recruiter_url: str = ""
 
 
 class JobUpdateRequest(BaseModel):
@@ -53,6 +57,10 @@ class JobUpdateRequest(BaseModel):
     follow_up_source: Optional[str] = None
     gmail_thread_id: Optional[str] = None
     skip_reason: Optional[str] = None
+    recruiter_name: Optional[str] = None
+    recruiter_role: Optional[str] = None
+    recruiter_email: Optional[str] = None
+    recruiter_url: Optional[str] = None
 
 
 class JobFeedbackRequest(BaseModel):
@@ -218,6 +226,10 @@ def update_job(job_id: int, req: JobUpdateRequest) -> Dict[str, Any]:
             follow_up_source=req.follow_up_source,
             gmail_thread_id=req.gmail_thread_id,
             skip_reason=req.skip_reason,
+            recruiter_name=req.recruiter_name,
+            recruiter_role=req.recruiter_role,
+            recruiter_email=req.recruiter_email,
+            recruiter_url=req.recruiter_url,
             config_path=CONFIG_PATH,
         )
     except ValueError as err:
@@ -472,13 +484,25 @@ def generate_outreach_draft(job_id: int, req: OutreachGenerateRequest) -> Dict[s
     cfg = db.load_config(CONFIG_PATH)
     profile = cfg.get("candidate_profile", {})
     email_cfg = db.get_email_settings(CONFIG_PATH)
-    default_email = req.recipient_email or email_cfg.get("recipient_email", "")
+    resolved_name = req.recipient_name.strip() or (job_row.get("recruiter_name") or "").strip()
+    req_role = req.recipient_role.strip()
+    scraped_role = (job_row.get("recruiter_role") or "").strip()
+    resolved_role = (
+        scraped_role
+        if (not req.recipient_name.strip() and req_role in ("", "Engineering Manager") and scraped_role)
+        else (req_role or scraped_role or "Engineering Manager")
+    )
+    resolved_email = (
+        req.recipient_email.strip()
+        or (job_row.get("recruiter_email") or "").strip()
+        or email_cfg.get("recipient_email", "")
+    )
     draft = outreach_service.draft_cold_outreach(
         job_row=job_row,
         candidate_profile=profile,
-        recipient_name=req.recipient_name,
-        recipient_role=req.recipient_role,
-        recipient_email=default_email,
+        recipient_name=resolved_name,
+        recipient_role=resolved_role,
+        recipient_email=resolved_email,
     )
     saved = db.save_outreach(draft, config_path=CONFIG_PATH)
     return db.get_outreach(saved["id"], config_path=CONFIG_PATH) or saved

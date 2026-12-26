@@ -142,7 +142,11 @@ class JobPosting:
                  sde_competencies: Optional[List[str]] = None,
                  description: str = "",
                  extracted_requirements: Optional[List[str]] = None,
-                 verified_yoe: str = "1–3 YOE (Verified)"):
+                 verified_yoe: str = "1–3 YOE (Verified)",
+                 recruiter_name: str = "",
+                 recruiter_role: str = "",
+                 recruiter_email: str = "",
+                 recruiter_url: str = ""):
         self.company = company.strip()
         self.title = title.strip()
         self.location = location.strip()
@@ -162,6 +166,10 @@ class JobPosting:
         self.description: str = description.strip()
         self.extracted_requirements: List[str] = extracted_requirements or []
         self.verified_yoe: str = verified_yoe.strip()
+        self.recruiter_name: str = (recruiter_name or "").strip()
+        self.recruiter_role: str = (recruiter_role or "").strip()
+        self.recruiter_email: str = (recruiter_email or "").strip()
+        self.recruiter_url: str = (recruiter_url or "").strip()
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -180,7 +188,11 @@ class JobPosting:
             "sde_competencies": self.sde_competencies,
             "dev_guarantee": self.dev_guarantee,
             "verified_yoe": self.verified_yoe,
-            "extracted_requirements": self.extracted_requirements
+            "extracted_requirements": self.extracted_requirements,
+            "recruiter_name": self.recruiter_name,
+            "recruiter_role": self.recruiter_role,
+            "recruiter_email": self.recruiter_email,
+            "recruiter_url": self.recruiter_url,
         }
 
 
@@ -375,6 +387,93 @@ class JobFilterAgent:
                 "Transactional database schema design, query optimization, and caching"
             ]
         return reqs
+
+    _IGNORED_EMAIL_PREFIXES = (
+        "noreply", "no-reply", "donotreply", "do-not-reply", "privacy", "legal",
+        "support", "abuse", "security", "accessibility", "unsubscribe", "postmaster",
+        "mailer-daemon", "notifications", "feedback", "billing", "compliance",
+    )
+
+    @classmethod
+    def _extract_recruiter_contact(
+        cls, text: str = "", raw_emails: Any = None, html_snippet: str = ""
+    ) -> Dict[str, str]:
+        """Extracts public hiring manager / recruiter name, role, email, and LinkedIn URL."""
+        name = ""
+        role = ""
+        email_addr = ""
+        profile_url = ""
+
+        # 1. LinkedIn Guest 'Meet the hiring team' card (when public)
+        if html_snippet:
+            card_m = re.search(
+                r'class="[^"]*message-the-recruiter[^"]*"([\s\S]{0,1800}?)(?:</section>|<div[^>]*class="[^"]*description)',
+                html_snippet,
+                re.I,
+            )
+            block = card_m.group(1) if card_m else ""
+            if not block:
+                idx_m = re.search(r'class="[^"]*message-the-recruiter[^"]*"', html_snippet, re.I)
+                if idx_m:
+                    block = html_snippet[idx_m.start():idx_m.start() + 1800]
+            if block:
+                n_m = re.search(r'<h3[^>]*class="[^"]*base-main-card__title[^"]*"[^>]*>([\s\S]*?)</h3>', block)
+                r_m = re.search(r'<h4[^>]*class="[^"]*base-main-card__subtitle[^"]*"[^>]*>([\s\S]*?)</h4>', block)
+                u_m = re.search(r'href="(https?://[^"]*linkedin\.com/in/[^"?\s]+)', block)
+                if n_m:
+                    name = html_lib.unescape(re.sub(r'<[^>]+>', ' ', n_m.group(1))).strip()
+                if r_m:
+                    role = html_lib.unescape(re.sub(r'<[^>]+>', ' ', r_m.group(1))).strip()
+                if u_m:
+                    profile_url = u_m.group(1).strip()
+
+        # 2. Emails from structured JobSpy field or JD text
+        candidates: List[str] = []
+        if isinstance(raw_emails, (list, tuple)):
+            candidates.extend(str(e).strip() for e in raw_emails if e)
+        elif isinstance(raw_emails, str) and raw_emails.strip():
+            candidates.extend(re.findall(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}', raw_emails))
+        if text:
+            candidates.extend(re.findall(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}', text))
+
+        for cand in candidates:
+            c_low = cand.lower().strip(".,;:")
+            local, _, domain = c_low.partition("@")
+            if not domain or domain in ("example.com", "domain.com", "company.com", "email.com"):
+                continue
+            if any(local.startswith(p) for p in cls._IGNORED_EMAIL_PREFIXES):
+                continue
+            email_addr = cand.strip(".,;:")
+            break
+
+        # 3. Explicit recruiter / hiring manager lines inside JD text
+        if text and not name:
+            hm_m = re.search(
+                r'(?:Hiring Manager|Recruiter|Talent Acquisition|Contact(?:\s+Person)?)[ \t]*[:\-][ \t]*([A-Z][A-Za-z.\'-]+(?:[ \t]+[A-Z][A-Za-z.\'-]+){0,2})',
+                text,
+            )
+            if hm_m:
+                cand_name = hm_m.group(1).strip()
+                if cand_name.lower() not in ("team", "tbd", "n/a", "none", "confidential"):
+                    name = cand_name
+                    if not role:
+                        role = "Hiring Manager" if "hiring manager" in hm_m.group(0).lower() else "Recruiter"
+
+        if text and not role:
+            rep_m = re.search(
+                r'reporting\s+(?:directly\s+)?to(?:\s+the)?\s+(Engineering Manager|VP\s+of\s+Engineering|Head\s+of\s+Engineering|Director\s+of\s+Engineering|CTO|Tech\s+Lead)',
+                text,
+                re.I,
+            )
+            if rep_m:
+                role = rep_m.group(1).strip()
+
+        return {
+            "recruiter_name": name[:120],
+            "recruiter_role": role[:120],
+            "recruiter_email": email_addr[:160],
+            "recruiter_url": profile_url[:300],
+        }
 
     def _generate_sde_rationale(self, title: str, company: str, stack: List[str], specs: List[str], source: str) -> Dict[str, Any]:
         """
@@ -747,6 +846,7 @@ class JobFilterAgent:
             sde_info = self._generate_sde_rationale(title, comp, stack, specs, source_label)
             is_dream = self._is_dream_company(comp)
             reqs = self._extract_key_requirements_from_jd(desc)
+            recruiter = self._extract_recruiter_contact(desc, raw_emails=row.get("emails"))
 
             is_remote_flag = str(row.get("is_remote", "")).lower() == "true"
             if "hybrid" in raw_loc.lower() or "hybrid" in wfh_type:
@@ -773,6 +873,7 @@ class JobFilterAgent:
                 description=f"{exp_range} {desc}".strip(),
                 extracted_requirements=reqs,
                 verified_yoe="1–3 YOE (Verified)",
+                **recruiter,
             ))
         return results
 
@@ -810,11 +911,11 @@ class JobFilterAgent:
         return out[:max_queries]
 
     @staticmethod
-    def _fetch_linkedin_guest_description(job_url: str, headers: Dict[str, str]) -> str:
-        """Fetches the full JD body from LinkedIn's public Guest jobPosting endpoint when available."""
+    def _fetch_linkedin_guest_details(job_url: str, headers: Dict[str, str]) -> Tuple[str, str]:
+        """Fetches JD text and raw HTML from LinkedIn's public Guest jobPosting endpoint."""
         m = re.search(r'-(\d{7,})/?$', job_url or "")
         if not m:
-            return ""
+            return "", ""
         detail_url = f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{m.group(1)}"
         try:
             req = urllib.request.Request(detail_url, headers=headers)
@@ -826,9 +927,15 @@ class JobFilterAgent:
             )
             raw_body = body_m.group(1) if body_m else detail_html
             text = html_lib.unescape(re.sub(r'<[^>]+>', ' ', raw_body))
-            return re.sub(r'\s+', ' ', text).strip()
+            return re.sub(r'\s+', ' ', text).strip(), detail_html
         except Exception:
-            return ""
+            return "", ""
+
+    @staticmethod
+    def _fetch_linkedin_guest_description(job_url: str, headers: Dict[str, str]) -> str:
+        """Fetches the full JD body from LinkedIn's public Guest jobPosting endpoint when available."""
+        text, _ = JobFilterAgent._fetch_linkedin_guest_details(job_url, headers)
+        return text
 
     def _fetch_from_linkedin(self) -> List[JobPosting]:
         """Streams active SDE / Backend Engineering job postings from LinkedIn across top queries."""
@@ -887,10 +994,10 @@ class JobFilterAgent:
                             if not self._matches_role_or_priority(title):
                                 continue
 
-                            guest_desc = ""
+                            guest_desc, guest_html = "", ""
                             if detail_fetches < 5:
                                 time.sleep(0.4)
-                                guest_desc = self._fetch_linkedin_guest_description(link, headers)
+                                guest_desc, guest_html = self._fetch_linkedin_guest_details(link, headers)
                                 detail_fetches += 1
 
                             desc_text = guest_desc or f"Software development opportunity at {company}"
@@ -898,6 +1005,7 @@ class JobFilterAgent:
                             stack = self._extract_matching_stack(full_text)
                             specs = self._extract_matching_specs(full_text)
                             sde_info = self._generate_sde_rationale(title, company, stack, specs, "LinkedIn Verified")
+                            recruiter = self._extract_recruiter_contact(desc_text, html_snippet=guest_html)
                             reqs = self._extract_key_requirements_from_jd(desc_text) if guest_desc else [
                                 "Software development and scalable backend microservices",
                                 "Relational database modeling and transactional processing",
@@ -920,6 +1028,7 @@ class JobFilterAgent:
                                 description=desc_text,
                                 extracted_requirements=reqs,
                                 verified_yoe="1–3 YOE (Verified)",
+                                **recruiter,
                             ))
                 except Exception:
                     pass
@@ -1027,7 +1136,8 @@ class JobFilterAgent:
                                         sde_competencies=sde_info["competencies"],
                                         description=clean_desc,
                                         extracted_requirements=reqs,
-                                        verified_yoe="1–3 YOE (Verified)"
+                                        verified_yoe="1–3 YOE (Verified)",
+                                        **self._extract_recruiter_contact(clean_desc),
                                     ))
                 except Exception:
                     pass
@@ -1077,7 +1187,8 @@ class JobFilterAgent:
                                         sde_competencies=sde_info["competencies"],
                                         description=clean_desc,
                                         extracted_requirements=reqs,
-                                        verified_yoe="1–3 YOE (Verified)"
+                                        verified_yoe="1–3 YOE (Verified)",
+                                        **self._extract_recruiter_contact(clean_desc),
                                     ))
                 except Exception:
                     pass
@@ -1125,7 +1236,8 @@ class JobFilterAgent:
                                         sde_competencies=sde_info["competencies"],
                                         description=desc,
                                         extracted_requirements=reqs,
-                                        verified_yoe="1–3 YOE (Verified)"
+                                        verified_yoe="1–3 YOE (Verified)",
+                                        **self._extract_recruiter_contact(desc),
                                     ))
                 except Exception:
                     pass
@@ -1248,7 +1360,8 @@ class JobFilterAgent:
                             sde_competencies=sde_info["competencies"],
                             description=clean_desc,
                             extracted_requirements=reqs,
-                            verified_yoe="1–3 YOE (Verified)"
+                            verified_yoe="1–3 YOE (Verified)",
+                            **self._extract_recruiter_contact(clean_desc),
                         ))
         except Exception:
             pass
@@ -1296,7 +1409,8 @@ class JobFilterAgent:
                         sde_competencies=sde_info["competencies"],
                         description=clean_desc,
                         extracted_requirements=reqs,
-                        verified_yoe="1–3 YOE (Verified)"
+                        verified_yoe="1–3 YOE (Verified)",
+                        **self._extract_recruiter_contact(clean_desc),
                     ))
         except Exception:
             pass
@@ -1315,7 +1429,9 @@ class JobFilterAgent:
                     with urllib.request.urlopen(req_item, timeout=3) as r2:
                         item = json.loads(r2.read().decode('utf-8'))
                         title = item.get('title', '')
-                        url = item.get('url', 'https://news.ycombinator.com/jobs')
+                        raw_text = html_lib.unescape(re.sub(r'<[^>]+>', ' ', item.get('text', '') or ''))
+                        clean_text = re.sub(r'\s+', ' ', raw_text).strip()
+                        url = item.get('url') or f"https://news.ycombinator.com/item?id={sid}"
                         
                         company = title.split(" Is Hiring ")[0] if " Is Hiring " in title else title.split(" is hiring ")[0] if " is hiring " in title else "YC Startup"
                         is_dream = self._is_dream_company(company)
@@ -1323,8 +1439,9 @@ class JobFilterAgent:
                         if self._is_excluded_role(title):
                             continue
 
-                        matched_stack = self._extract_matching_stack(title)
-                        matched_specs = self._extract_matching_specs(title)
+                        combined = f"{title} {clean_text}"
+                        matched_stack = self._extract_matching_stack(combined)
+                        matched_specs = self._extract_matching_specs(combined)
                         sde_info = self._generate_sde_rationale(title, company, matched_stack, matched_specs, "HackerNews YC Jobs")
                         posted_str = self._normalize_date_posted(item.get('time'))
                         
@@ -1342,13 +1459,14 @@ class JobFilterAgent:
                             is_dream_company=is_dream,
                             source="HackerNews YC Jobs",
                             sde_competencies=sde_info["competencies"],
-                            description=f"YC Startup opportunity for {title}",
+                            description=clean_text or f"YC Startup opportunity for {title}",
                             extracted_requirements=[
                                 "Full lifecycle backend feature development",
                                 "Strong problem-solving and software architecture design",
                                 "High-concurrency data persistence and API endpoints"
                             ],
-                            verified_yoe="1–3 YOE (Verified)"
+                            verified_yoe="1–3 YOE (Verified)",
+                            **self._extract_recruiter_contact(combined),
                         ))
         except Exception:
             pass

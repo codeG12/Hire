@@ -226,6 +226,10 @@ def ensure_database_and_tables(config_path: str = "config.json") -> Dict[str, An
                     extracted_requirements JSONB DEFAULT '[]'::jsonb,
                     match_rationale TEXT DEFAULT '',
                     apply_url TEXT NOT NULL,
+                    recruiter_name TEXT DEFAULT '',
+                    recruiter_role TEXT DEFAULT '',
+                    recruiter_email TEXT DEFAULT '',
+                    recruiter_url TEXT DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'DISCOVERED',
                     notes TEXT DEFAULT '',
                     followed_up BOOLEAN DEFAULT FALSE,
@@ -251,6 +255,10 @@ def ensure_database_and_tables(config_path: str = "config.json") -> Dict[str, An
             "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS last_follow_up_at TIMESTAMPTZ;",
             "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS applied_at TIMESTAMPTZ;",
             "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS skip_reason TEXT DEFAULT '';",
+            "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS recruiter_name TEXT DEFAULT '';",
+            "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS recruiter_role TEXT DEFAULT '';",
+            "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS recruiter_email TEXT DEFAULT '';",
+            "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS recruiter_url TEXT DEFAULT '';",
         ):
             cur.execute(sql.SQL(alter_stmt).format(jobs_tbl=jobs_tbl))
 
@@ -363,12 +371,12 @@ def upsert_job_postings(postings: List[Any], config_path: str = "config.json") -
                         company, title, location, work_model, date_posted, verified_yoe,
                         source, is_dream_company, match_score, tech_stack, specializations,
                         sde_competencies, extracted_requirements, match_rationale,
-                        apply_url
+                        apply_url, recruiter_name, recruiter_role, recruiter_email, recruiter_url
                     ) VALUES (
                         %s, %s, %s, %s, %s, %s,
                         %s, %s, %s, %s::jsonb, %s::jsonb,
                         %s::jsonb, %s::jsonb, %s,
-                        %s
+                        %s, %s, %s, %s, %s
                     )
                     ON CONFLICT (company, title) DO UPDATE SET
                         location = EXCLUDED.location,
@@ -384,6 +392,10 @@ def upsert_job_postings(postings: List[Any], config_path: str = "config.json") -
                         extracted_requirements = EXCLUDED.extracted_requirements,
                         match_rationale = EXCLUDED.match_rationale,
                         apply_url = EXCLUDED.apply_url,
+                        recruiter_name = COALESCE(NULLIF(EXCLUDED.recruiter_name, ''), {jobs_tbl}.recruiter_name),
+                        recruiter_role = COALESCE(NULLIF(EXCLUDED.recruiter_role, ''), {jobs_tbl}.recruiter_role),
+                        recruiter_email = COALESCE(NULLIF(EXCLUDED.recruiter_email, ''), {jobs_tbl}.recruiter_email),
+                        recruiter_url = COALESCE(NULLIF(EXCLUDED.recruiter_url, ''), {jobs_tbl}.recruiter_url),
                         updated_at = NOW();
                     """
                 ).format(jobs_tbl=jobs_tbl),
@@ -403,6 +415,10 @@ def upsert_job_postings(postings: List[Any], config_path: str = "config.json") -
                     json.dumps(p.extracted_requirements),
                     p.match_rationale,
                     p.apply_url,
+                    getattr(p, "recruiter_name", "") or "",
+                    getattr(p, "recruiter_role", "") or "",
+                    getattr(p, "recruiter_email", "") or "",
+                    getattr(p, "recruiter_url", "") or "",
                 ),
             )
             saved += 1
@@ -537,19 +553,25 @@ def create_job(payload: Dict[str, Any], config_path: str = "config.json") -> Dic
                     company, title, location, work_model, date_posted, verified_yoe,
                     source, is_dream_company, match_score, tech_stack, specializations,
                     sde_competencies, extracted_requirements, match_rationale,
-                    apply_url, status, notes, followed_up, follow_up_notes, follow_up_source,
+                    apply_url, recruiter_name, recruiter_role, recruiter_email, recruiter_url,
+                    status, notes, followed_up, follow_up_notes, follow_up_source,
                     applied_at, last_follow_up_at
                 ) VALUES (
                     %s, %s, %s, %s, %s, %s,
                     %s, %s, %s, %s::jsonb, %s::jsonb,
                     %s::jsonb, %s::jsonb, %s,
-                    %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s,
                     CASE WHEN %s THEN NOW() ELSE NULL END,
                     CASE WHEN %s THEN NOW() ELSE NULL END
                 )
                 ON CONFLICT (company, title) DO UPDATE SET
                     apply_url = EXCLUDED.apply_url,
                     date_posted = COALESCE(NULLIF(EXCLUDED.date_posted, ''), {jobs_tbl}.date_posted),
+                    recruiter_name = COALESCE(NULLIF(EXCLUDED.recruiter_name, ''), {jobs_tbl}.recruiter_name),
+                    recruiter_role = COALESCE(NULLIF(EXCLUDED.recruiter_role, ''), {jobs_tbl}.recruiter_role),
+                    recruiter_email = COALESCE(NULLIF(EXCLUDED.recruiter_email, ''), {jobs_tbl}.recruiter_email),
+                    recruiter_url = COALESCE(NULLIF(EXCLUDED.recruiter_url, ''), {jobs_tbl}.recruiter_url),
                     status = EXCLUDED.status,
                     notes = EXCLUDED.notes,
                     followed_up = EXCLUDED.followed_up,
@@ -574,6 +596,10 @@ def create_job(payload: Dict[str, Any], config_path: str = "config.json") -> Dic
                 json.dumps(payload.get("extracted_requirements", [])),
                 payload.get("match_rationale", "Added directly via Hire Console."),
                 payload["apply_url"].strip(),
+                (payload.get("recruiter_name") or "").strip(),
+                (payload.get("recruiter_role") or "").strip(),
+                (payload.get("recruiter_email") or "").strip(),
+                (payload.get("recruiter_url") or "").strip(),
                 status,
                 payload.get("notes", ""),
                 followed_up,
@@ -595,6 +621,10 @@ def update_job(
     follow_up_source: Optional[str] = None,
     gmail_thread_id: Optional[str] = None,
     skip_reason: Optional[str] = None,
+    recruiter_name: Optional[str] = None,
+    recruiter_role: Optional[str] = None,
+    recruiter_email: Optional[str] = None,
+    recruiter_url: Optional[str] = None,
     config_path: str = "config.json",
 ) -> Optional[Dict[str, Any]]:
     """Updates application status, comments, or follow-up tracking fields."""
@@ -639,6 +669,16 @@ def update_job(
     if skip_reason is not None:
         updates.append(sql.SQL("skip_reason = %s"))
         params.append(skip_reason)
+
+    for col_name, col_val in (
+        ("recruiter_name", recruiter_name),
+        ("recruiter_role", recruiter_role),
+        ("recruiter_email", recruiter_email),
+        ("recruiter_url", recruiter_url),
+    ):
+        if col_val is not None:
+            updates.append(sql.SQL(f"{col_name} = %s"))
+            params.append(col_val.strip())
 
     params.append(job_id)
     query = sql.SQL("UPDATE {jobs_tbl} SET {sets} WHERE id = %s RETURNING *;").format(
