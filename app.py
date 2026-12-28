@@ -14,13 +14,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import db
 import outreach_service
+import resume_service
 from job_agent import JobFilterAgent, check_posting_live_status
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -47,6 +48,7 @@ class JobCreateRequest(BaseModel):
     recruiter_role: str = ""
     recruiter_email: str = ""
     recruiter_url: str = ""
+    jd_text: str = ""
 
 
 class JobUpdateRequest(BaseModel):
@@ -61,6 +63,7 @@ class JobUpdateRequest(BaseModel):
     recruiter_role: Optional[str] = None
     recruiter_email: Optional[str] = None
     recruiter_url: Optional[str] = None
+    jd_text: Optional[str] = None
 
 
 class JobFeedbackRequest(BaseModel):
@@ -138,10 +141,40 @@ class ConfigUpdateRequest(BaseModel):
     candidate_profile: Dict[str, Any]
 
 
+class MasterResumeSaveRequest(BaseModel):
+    label: str = "Master Resume"
+    structured: Dict[str, Any]
+
+
+class TailorPreviewRequest(BaseModel):
+    jd_text: str = ""
+
+
+class TailorSaveRequest(BaseModel):
+    tailored: Dict[str, Any]
+    diff_summary: List[Dict[str, str]] = Field(default_factory=list)
+    matched_keywords: List[str] = Field(default_factory=list)
+    unbacked_flags: List[str] = Field(default_factory=list)
+    llm_model: str = ""
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initializes PostgreSQL database and production tables cleanly on startup."""
+    """Initializes PostgreSQL database and seeds Master Resume on D:\\Resume cleanly."""
     db.ensure_database_and_tables(CONFIG_PATH)
+    try:
+        seeded = resume_service.ensure_master_resume_seeded(CONFIG_PATH)
+        if not db.get_active_master_resume(CONFIG_PATH):
+            db.save_master_resume_record(
+                label="Master Resume",
+                source_filename="Guna_Resume_Master.pdf",
+                pdf_url=seeded["pdf_url"],
+                json_url=seeded["json_url"],
+                page_count=1,
+                config_path=CONFIG_PATH,
+            )
+    except Exception as exc:
+        print(f"[RESUME] Non-fatal master resume seed warning: {exc}")
     yield
 
 
@@ -230,6 +263,7 @@ def update_job(job_id: int, req: JobUpdateRequest) -> Dict[str, Any]:
             recruiter_role=req.recruiter_role,
             recruiter_email=req.recruiter_email,
             recruiter_url=req.recruiter_url,
+            jd_text=req.jd_text,
             config_path=CONFIG_PATH,
         )
     except ValueError as err:
@@ -672,6 +706,180 @@ def update_config(req: ConfigUpdateRequest) -> Dict[str, Any]:
     existing_cfg["candidate_profile"] = updates["candidate_profile"]
     db.save_config(existing_cfg, CONFIG_PATH)
     return get_config()
+
+
+# ---------------------------------------------------------------------------
+# Master & Per-Company Tailored Resumes (D:\Resume + file:// URLs in DB)
+# ---------------------------------------------------------------------------
+
+def _build_master_response() -> Dict[str, Any]:
+    seeded = resume_service.ensure_master_resume_seeded(CONFIG_PATH)
+    row = db.get_active_master_resume(CONFIG_PATH)
+    if not row:
+        row = db.save_master_resume_record(
+            label="Master Resume",
+            source_filename="Guna_Resume_Master.pdf",
+            pdf_url=seeded["pdf_url"],
+            json_url=seeded["json_url"],
+            page_count=1,
+            config_path=CONFIG_PATH,
+        )
+    pdf_path = resume_service.from_file_url(row["pdf_url"]) if row.get("pdf_url") else seeded["pdf_path"]
+    return {
+        "record": row,
+        "structured": seeded["structured"],
+        "rendered_html": resume_service.render_resume_html(seeded["structured"]),
+        "file_exists": os.path.isfile(pdf_path),
+        "resume_root": resume_service.get_resume_root(),
+    }
+
+
+@app.get("/api/resume/master")
+def get_master_resume() -> Dict[str, Any]:
+    """Returns active Master Resume file:// URL, structured JSON, and HTML preview."""
+    return _build_master_response()
+
+
+@app.put("/api/resume/master")
+def update_master_resume(req: MasterResumeSaveRequest) -> Dict[str, Any]:
+    """Archives old master, saves structured edits, and re-renders 1-page Master PDF."""
+    saved = resume_service.save_master_resume_structured(
+        structured=req.structured,
+        label=req.label.strip() or "Master Resume",
+        source_filename="Guna_Resume_Master.pdf",
+    )
+    db.save_master_resume_record(
+        label=saved["label"],
+        source_filename=saved["source_filename"],
+        pdf_url=saved["pdf_url"],
+        json_url=saved["json_url"],
+        page_count=saved["page_count"],
+        config_path=CONFIG_PATH,
+    )
+    return _build_master_response()
+
+
+@app.post("/api/resume/upload")
+async def upload_master_resume(file: UploadFile = File(...)) -> Dict[str, Any]:
+    """Uploads a PDF resume into D:\\Resume\\Master\\, archives prior master, and parses structured JSON."""
+    raw_bytes = await file.read()
+    try:
+        saved = resume_service.import_master_pdf(
+            pdf_bytes=raw_bytes,
+            filename=file.filename or "Master_Resume.pdf",
+            config_path=CONFIG_PATH,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+
+    db.save_master_resume_record(
+        label=saved["label"],
+        source_filename=saved["source_filename"],
+        pdf_url=saved["pdf_url"],
+        json_url=saved["json_url"],
+        page_count=saved["page_count"],
+        config_path=CONFIG_PATH,
+    )
+    return _build_master_response()
+
+
+@app.post("/api/jobs/{job_id}/tailor-resume/preview")
+def preview_tailored_resume(job_id: int, req: TailorPreviewRequest) -> Dict[str, Any]:
+    """Runs guarded Groq/fallback resume tailoring + returns diff & live HTML preview."""
+    job_row = db.get_job(job_id, config_path=CONFIG_PATH)
+    if not job_row:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    if req.jd_text.strip():
+        job_row = db.update_job(job_id, jd_text=req.jd_text, config_path=CONFIG_PATH) or job_row
+    return resume_service.generate_tailored_preview(
+        job_row=job_row,
+        jd_override=req.jd_text,
+        config_path=CONFIG_PATH,
+    )
+
+
+@app.post("/api/jobs/{job_id}/tailor-resume/save")
+def save_tailored_resume(job_id: int, req: TailorSaveRequest) -> Dict[str, Any]:
+    """Renders 1-page tailored PDF to D:\\Resume\\Companies\\<Company>\\ and records file:// URL."""
+    job_row = db.get_job(job_id, config_path=CONFIG_PATH)
+    if not job_row:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    master_rec = db.get_active_master_resume(CONFIG_PATH)
+
+    saved = resume_service.save_tailored_pdf(
+        job_row=job_row,
+        tailored_structured=req.tailored,
+        diff_summary=req.diff_summary,
+        matched_keywords=req.matched_keywords,
+        unbacked_flags=req.unbacked_flags,
+        llm_model=req.llm_model,
+        config_path=CONFIG_PATH,
+    )
+    record = db.save_tailored_resume_record(
+        job_id=job_id,
+        master_resume_id=master_rec["id"] if master_rec else None,
+        version=saved["version"],
+        company_folder=saved["company_folder"],
+        pdf_url=saved["pdf_url"],
+        json_url=saved["json_url"],
+        matched_keywords=saved["matched_keywords"],
+        unbacked_flags=saved["unbacked_flags"],
+        diff_summary=saved["diff_summary"],
+        llm_model=saved["llm_model"],
+        page_count=saved["page_count"],
+        config_path=CONFIG_PATH,
+    )
+    if job_row.get("status") == "DISCOVERED":
+        db.update_job(job_id, status="TAILORED", config_path=CONFIG_PATH)
+    return {
+        "record": record,
+        "page_count": saved["page_count"],
+        "pdf_url": saved["pdf_url"],
+        "company_folder": saved["company_folder"],
+    }
+
+
+@app.get("/api/jobs/{job_id}/tailored-resumes")
+def get_job_tailored_resumes(job_id: int) -> List[Dict[str, Any]]:
+    """Lists tailored resume versions for a job, verifying each local PDF exists."""
+    rows = db.list_tailored_resumes(job_id, config_path=CONFIG_PATH)
+    for r in rows:
+        try:
+            p = resume_service.from_file_url(r.get("pdf_url", ""))
+            r["file_exists"] = bool(p and os.path.isfile(p))
+        except ValueError:
+            r["file_exists"] = False
+    return rows
+
+
+@app.get("/api/resumes/file")
+def serve_managed_resume_pdf(
+    kind: str = Query(default="master"),
+    id: Optional[int] = Query(default=None),
+):
+    """Safely serves a managed Master or Company Tailored PDF inline in the browser."""
+    if kind == "master":
+        row = db.get_active_master_resume(CONFIG_PATH)
+        if not row:
+            seeded = resume_service.ensure_master_resume_seeded(CONFIG_PATH)
+            target_path = seeded["pdf_path"]
+        else:
+            target_path = resume_service.from_file_url(row["pdf_url"])
+    elif kind == "tailored" and id is not None:
+        row = db.get_tailored_resume(id, config_path=CONFIG_PATH)
+        if not row:
+            raise HTTPException(status_code=404, detail="Tailored resume record not found.")
+        target_path = resume_service.from_file_url(row["pdf_url"])
+    else:
+        raise HTTPException(status_code=400, detail="Invalid resume file query.")
+
+    if not os.path.isfile(target_path):
+        raise HTTPException(status_code=404, detail="PDF file not found on disk.")
+    return FileResponse(
+        target_path,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{os.path.basename(target_path)}"'},
+    )
 
 
 if __name__ == "__main__":

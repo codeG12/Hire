@@ -321,8 +321,11 @@
     ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
     .inspector-head {
-      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+      display: flex; flex-direction: column; align-items: stretch; gap: 10px;
       padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .inspector-actions {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     }
     .pill-group {
       display: grid; grid-template-columns: repeat(3, 1fr); padding: 2px; border-radius: 8px; height: 34px;
@@ -433,6 +436,19 @@
       background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 13px;
       padding: 22px; box-shadow: var(--sheen), 0 24px 60px rgba(0, 0, 0, 0.7);
     }
+    .modal-wide {
+      width: min(1020px, 96vw); max-height: 92vh; overflow-y: auto;
+      background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 13px;
+      padding: 22px; box-shadow: var(--sheen), 0 24px 60px rgba(0, 0, 0, 0.7);
+    }
+    .resume-sheet {
+      width: 100%; height: 540px; border: 1px solid var(--border-strong);
+      border-radius: 8px; background: #ffffff;
+    }
+    .diff-card {
+      padding: 10px 12px; border-radius: 8px; background: var(--bg-surface);
+      border: 1px solid var(--border); margin-bottom: 8px; font-size: 12px;
+    }
 
     pre.code-box {
       background: var(--bg-void); border: 1px solid var(--border); border-radius: 8px;
@@ -465,7 +481,6 @@
         <div id="dbIndicator" class="db-pill"><span class="dot"></span><span class="mono">pg</span></div>
       </div>
 
-      <!-- STRICTLY 3 TABS -->
       <div class="nav-group">
         <div class="nav-label">Workspace</div>
         <button class="tab-btn active" data-tab="new" onclick="switchTab('new')">
@@ -475,6 +490,10 @@
         <button class="tab-btn" data-tab="applied" onclick="switchTab('applied')">
           <span class="tab-btn-left">✓ Applied &amp; Interviews</span>
           <span id="tabAppliedCount" class="tab-count">0</span>
+        </button>
+        <button class="tab-btn" data-tab="resume" onclick="switchTab('resume')">
+          <span class="tab-btn-left">📄 Resume</span>
+          <span id="tabResumeVer" class="tab-count">v1</span>
         </button>
         <button class="tab-btn" data-tab="config" onclick="switchTab('config')">
           <span class="tab-btn-left">⚙ Config</span>
@@ -616,7 +635,44 @@
           <div id="appliedInspector" class="inspector-card"></div>
         </section>
 
-        <!-- TAB 3: CONFIG STUDIO -->
+        <!-- TAB 3: MASTER RESUME PAGE (Above Config) -->
+        <section id="tab-resume" class="hidden">
+          <div class="config-wrap">
+            <div class="sub-box" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:0;">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <strong style="font-size:14px;">Master Resume</strong>
+                  <span id="mrPageVerBadge" class="tag tag-indigo mono">v1</span>
+                  <span id="mrFileExistsBadge" class="tag tag-emerald">1 Page PDF Ready</span>
+                </div>
+                <div id="mrUrlLabel" class="mono" style="font-size:11.5px; color:var(--text-muted); margin-top:4px; word-break:break-all;">D:\Resume\Master</div>
+              </div>
+              <input id="masterPdfUploadInput" type="file" accept="application/pdf,.pdf" class="hidden" onchange="handleMasterPdfUpload(event)" />
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <button class="btn btn-sm" onclick="document.getElementById('masterPdfUploadInput').click()">⬆ Upload PDF</button>
+                <a href="/api/resumes/file?kind=master" target="_blank" class="btn btn-sm">Open PDF ↗</a>
+                <button class="btn btn-primary btn-sm" onclick="saveMasterResumeEdits()">Save &amp; Render PDF</button>
+              </div>
+            </div>
+
+            <div class="grid-2" style="align-items:start;">
+              <div id="mrEditorPane" style="max-height:calc(100dvh - 205px); overflow-y:auto; padding-right:6px;"></div>
+              <div class="sub-box" style="margin-bottom:0;">
+                <div class="sub-title">
+                  <span>View Resume</span>
+                  <div style="display:flex; gap:6px; align-items:center;">
+                    <button id="mrViewPdfBtn" class="filter-chip active" onclick="setMasterViewMode('pdf')">PDF View</button>
+                    <button id="mrViewHtmlBtn" class="filter-chip" onclick="setMasterViewMode('html')">HTML Sheet</button>
+                  </div>
+                </div>
+                <iframe id="mrPdfFrame" class="resume-sheet" style="height:calc(100dvh - 255px); min-height:520px;" title="Master Resume PDF"></iframe>
+                <iframe id="mrPreviewFrame" class="resume-sheet hidden" style="height:calc(100dvh - 255px); min-height:520px;" title="Master Resume HTML Preview"></iframe>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: CONFIG STUDIO -->
         <section id="tab-config" class="hidden">
           <div class="config-wrap">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
@@ -768,6 +824,50 @@
     </div>
   </div>
 
+  <!-- PER-JD TAILOR RESUME MODAL -->
+  <div id="tailorResumeOverlay" class="overlay" onclick="if(event.target===this) closeTailorModal()">
+    <div class="modal-wide">
+      <div class="inspector-head" style="margin-bottom:10px;">
+        <div>
+          <h3 id="trModalTitle" style="margin:0; font-size:16px;">Tailor Resume</h3>
+          <div id="trModalMeta" style="font-size:12px; color:var(--text-secondary); margin-top:2px;"></div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span id="trModelTag" class="tag tag-indigo mono">Groq</span>
+          <button id="trSaveBtn" class="btn btn-emerald btn-sm" onclick="approveAndSaveTailoredPdf()">✓ Approve &amp; Save PDF</button>
+          <button class="btn btn-ghost btn-sm" onclick="closeTailorModal()">✕</button>
+        </div>
+      </div>
+
+      <div id="trGuardrailBar" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;"></div>
+
+      <details id="trJdBox" style="margin-bottom:10px;">
+        <summary style="cursor:pointer; font-size:12px; color:var(--text-secondary);">Job Description Context (optional override / paste full JD and Re-Tailor)</summary>
+        <div style="margin-top:8px;">
+          <textarea id="trJdOverride" rows="4" placeholder="Paste full JD here if portal feed only captured short bullets..."></textarea>
+          <button class="btn btn-sm" style="margin-top:6px;" onclick="rerunTailorPreview()">↻ Re-Run Tailoring with Pasted JD</button>
+        </div>
+      </details>
+
+      <div class="grid-2" style="align-items:start;">
+        <div style="max-height:60vh; overflow-y:auto; padding-right:6px;">
+          <div class="sub-box">
+            <div class="sub-title"><span>Bullet Diff &amp; Editable Tailored Bullets</span><span class="tag tag-amber">Fact-Locked</span></div>
+            <div id="trDiffEditor"></div>
+          </div>
+          <div class="sub-box">
+            <div class="sub-title"><span>Saved Versions in Company Folder</span></div>
+            <div id="trSavedVersions" style="font-size:12px; color:var(--text-muted);">None saved yet.</div>
+          </div>
+        </div>
+        <div>
+          <div class="sub-title" style="margin-bottom:6px;"><span>1-Page Tailored Preview</span><span id="trPageBadge" class="tag tag-emerald mono">Ready</span></div>
+          <iframe id="trPreviewFrame" class="resume-sheet" title="Tailored Resume Preview"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -789,6 +889,7 @@
     let editingRoundId = null;
 
     let loadedConfig = null;
+    let masterResumeState = null;
     let activeCfgPane = "dream";
     const chipStores = {};
 
@@ -856,22 +957,24 @@
     function switchTab(tab) {
       activeTab = tab;
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-      ["new", "applied", "config"].forEach(t => document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab));
+      ["new", "applied", "resume", "config"].forEach(t => document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab));
 
       document.getElementById("pref-new-group").classList.toggle("hidden", tab !== "new");
       document.getElementById("pref-applied-group").classList.toggle("hidden", tab !== "applied");
-      document.getElementById("techPrefBlock").classList.toggle("hidden", tab === "config");
-      document.getElementById("headerSearchWrap").classList.toggle("hidden", tab === "config");
+      document.getElementById("techPrefBlock").classList.toggle("hidden", tab === "config" || tab === "resume");
+      document.getElementById("headerSearchWrap").classList.toggle("hidden", tab === "config" || tab === "resume");
 
       const headings = {
         new: "New Job Applications",
         applied: "Applied & Interview Tracker",
+        resume: "Master Resume & Uploads",
         config: "Preferences & Configuration",
       };
       document.getElementById("workspaceHeading").textContent = headings[tab];
 
       if (tab === "new") loadNewJobs();
       if (tab === "applied") loadAppliedJobs();
+      if (tab === "resume") loadMasterResumePage();
       if (tab === "config") loadConfigEditor();
     }
 
@@ -1169,11 +1272,14 @@
             <h2 style="margin:0; font-size:17px;">${esc(j.title)}</h2>
             <div style="font-size:13px; color:var(--text-secondary); margin-top:2px;">${esc(j.company)} · ${esc(j.work_model)} · ${esc(j.location)}</div>
           </div>
-          <div style="display:flex; gap:6px;">
+          <div class="inspector-actions">
             <a href="${esc(j.apply_url)}" target="_blank" class="btn btn-primary btn-sm">Apply Direct ↗</a>
             <button class="btn btn-emerald btn-sm" onclick="markApplied(${j.id})">✓ Mark Applied</button>
+            <button class="btn btn-amber btn-sm" onclick="openTailorModal(${j.id})">✨ Tailor Resume</button>
           </div>
         </div>
+
+        ${renderJobResumeSummaryBox(j)}
 
         ${comps ? `<div class="sub-box"><div class="sub-title"><span>SDE Competencies</span></div><div style="display:flex; flex-wrap:wrap; gap:6px;">${comps}</div></div>` : ""}
         ${reqs ? `<div class="sub-box"><div class="sub-title"><span>Screened JD Requirements</span></div><ol class="questions-list">${reqs}</ol></div>` : ""}
@@ -1261,11 +1367,14 @@
             <h2 style="margin:0; font-size:17px;">${esc(j.title)}</h2>
             <div style="font-size:13px; color:var(--text-secondary); margin-top:2px;">${esc(j.company)} · ${esc(j.work_model)} · ${esc(j.location)}</div>
           </div>
-          <div style="display:flex; gap:6px;">
+          <div class="inspector-actions">
+            <button class="btn btn-amber btn-sm" onclick="openTailorModal(${j.id})">✨ Tailor Resume</button>
             <a href="${esc(j.apply_url)}" target="_blank" class="btn btn-sm">Apply ↗</a>
             <button class="btn btn-danger btn-sm" onclick="deleteJobRow(${j.id})">Delete</button>
           </div>
         </div>
+
+        ${renderJobResumeSummaryBox(j)}
 
         <div class="pill-group">
           <button class="pill-opt ${activeInspectorPane === "followup" ? "active" : ""}" onclick="switchInspectorPane('followup')">Follow-Up &amp; Comments</button>
@@ -1904,8 +2013,285 @@
       } catch (e) { toast(e.message, true); }
     }
 
+    let masterViewMode = "pdf";
+
+    async function loadMasterResumeSummary() {
+      try {
+        const res = await api("/api/resume/master");
+        masterResumeState = res;
+        const rec = res.record || {};
+        const badge = document.getElementById("tabResumeVer");
+        if (badge) badge.textContent = `v${rec.version || 1}`;
+      } catch {}
+    }
+
+    async function loadMasterResumePage() {
+      try {
+        const res = await api("/api/resume/master");
+        masterResumeState = res;
+        renderMasterEditor();
+      } catch (e) {
+        toast(e.message || "Failed to load Master Resume", true);
+      }
+    }
+
+    function setMasterViewMode(mode) {
+      masterViewMode = mode;
+      document.getElementById("mrViewPdfBtn").classList.toggle("active", mode === "pdf");
+      document.getElementById("mrViewHtmlBtn").classList.toggle("active", mode === "html");
+      document.getElementById("mrPdfFrame").classList.toggle("hidden", mode !== "pdf");
+      document.getElementById("mrPreviewFrame").classList.toggle("hidden", mode !== "html");
+    }
+
+    async function handleMasterPdfUpload(evt) {
+      const file = evt.target.files && evt.target.files[0];
+      evt.target.value = "";
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      toast("Parsing uploaded PDF into structured Master Resume...");
+      try {
+        const resp = await fetch("/api/resume/upload", { method: "POST", body: fd });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Upload failed");
+        masterResumeState = data;
+        await loadMasterResumeSummary();
+        renderMasterEditor();
+        toast("Master Resume uploaded & archived old version!");
+      } catch (e) { toast(e.message, true); }
+    }
+
+    function renderMasterEditor() {
+      if (!masterResumeState) return;
+      const s = masterResumeState.structured || {};
+      const rec = masterResumeState.record || {};
+      const c = s.contact || {};
+      document.getElementById("tabResumeVer").textContent = `v${rec.version || 1}`;
+      document.getElementById("mrPageVerBadge").textContent = `v${rec.version || 1}`;
+      document.getElementById("mrFileExistsBadge").textContent = masterResumeState.file_exists
+        ? `${rec.page_count || 1} Page PDF Ready`
+        : "PDF Missing on Disk";
+      document.getElementById("mrFileExistsBadge").className = `tag ${masterResumeState.file_exists ? "tag-emerald" : "tag-rose"}`;
+      document.getElementById("mrUrlLabel").textContent = rec.pdf_url || "";
+      document.getElementById("mrPdfFrame").src = `/api/resumes/file?kind=master&t=${Date.now()}#toolbar=0`;
+      document.getElementById("mrPreviewFrame").srcdoc = masterResumeState.rendered_html || "";
+      setMasterViewMode(masterViewMode);
+
+      const expHtml = (s.experience || []).map((e, i) => `
+        <div class="sub-box">
+          <div class="sub-title"><span>${esc(e.company)} — ${esc(e.role)}</span><span class="mono" style="font-size:11px;">${esc(e.period)}</span></div>
+          <div class="field"><label>Bullets (1 per line)</label><textarea data-mr-exp="${i}" rows="4">${esc((e.bullets || []).join("\n"))}</textarea></div>
+        </div>
+      `).join("");
+
+      const projHtml = (s.projects || []).map((p, i) => `
+        <div class="sub-box">
+          <div class="sub-title"><span>Project: ${esc(p.name)}</span><span class="mono" style="font-size:11px;">${esc(p.tech)}</span></div>
+          <div class="field"><label>Bullets (1 per line)</label><textarea data-mr-proj="${i}" rows="2">${esc((p.bullets || []).join("\n"))}</textarea></div>
+        </div>
+      `).join("");
+
+      const skillHtml = (s.skills || []).map((sk, i) => `
+        <div class="field">
+          <label>${esc(sk.category)}</label>
+          <input data-mr-skill="${i}" value="${esc((sk.items || []).join(", "))}" />
+        </div>
+      `).join("");
+
+      document.getElementById("mrEditorPane").innerHTML = `
+        <div class="sub-box">
+          <div class="sub-title"><span>Contact &amp; Links</span></div>
+          <div class="grid-2">
+            <div class="field"><label>Full Name</label><input id="mrName" value="${esc(c.full_name)}" /></div>
+            <div class="field"><label>Phone</label><input id="mrPhone" value="${esc(c.phone)}" /></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>Email</label><input id="mrEmail" value="${esc(c.email)}" /></div>
+            <div class="field"><label>Location</label><input id="mrLoc" value="${esc(c.location)}" /></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>LinkedIn URL</label><input id="mrLinkedin" value="${esc(c.linkedin_url)}" /></div>
+            <div class="field"><label>GitHub URL</label><input id="mrGithub" value="${esc(c.github_url)}" /></div>
+          </div>
+          <div class="field"><label>Headline</label><input id="mrHeadline" value="${esc(s.headline)}" /></div>
+        </div>
+        ${expHtml}
+        ${projHtml}
+        <div class="sub-box"><div class="sub-title"><span>Skills</span></div>${skillHtml}</div>
+      `;
+    }
+
+    async function saveMasterResumeEdits() {
+      if (!masterResumeState) return;
+      const next = JSON.parse(JSON.stringify(masterResumeState.structured));
+      next.contact = {
+        ...(next.contact || {}),
+        full_name: document.getElementById("mrName").value.trim(),
+        phone: document.getElementById("mrPhone").value.trim(),
+        email: document.getElementById("mrEmail").value.trim(),
+        location: document.getElementById("mrLoc").value.trim(),
+        linkedin_url: document.getElementById("mrLinkedin").value.trim(),
+        github_url: document.getElementById("mrGithub").value.trim(),
+      };
+      next.headline = document.getElementById("mrHeadline").value.trim();
+      document.querySelectorAll("[data-mr-exp]").forEach(el => {
+        const idx = Number(el.dataset.mrExp);
+        if (next.experience[idx]) {
+          next.experience[idx].bullets = el.value.split("\n").map(x => x.trim()).filter(Boolean);
+        }
+      });
+      document.querySelectorAll("[data-mr-proj]").forEach(el => {
+        const idx = Number(el.dataset.mrProj);
+        if (next.projects[idx]) {
+          next.projects[idx].bullets = el.value.split("\n").map(x => x.trim()).filter(Boolean);
+        }
+      });
+      document.querySelectorAll("[data-mr-skill]").forEach(el => {
+        const idx = Number(el.dataset.mrSkill);
+        if (next.skills[idx]) {
+          next.skills[idx].items = el.value.split(",").map(x => x.trim()).filter(Boolean);
+        }
+      });
+
+      const res = await api("/api/resume/master", { method: "PUT", body: JSON.stringify({ label: "Master Resume", structured: next }) });
+      masterResumeState = res;
+      renderMasterEditor();
+      await loadMasterResumeSummary();
+      toast("Master Resume saved & 1-page PDF rendered!");
+    }
+
+    let tailorState = null;
+
+    function renderJobResumeSummaryBox(j) {
+      if (!j || (!j.tailored_count && !j.latest_tailored_pdf_url)) return "";
+      return `
+        <div class="sub-box">
+          <div class="sub-title">
+            <span>Tailored Resume (${j.tailored_count || 1} version${(j.tailored_count || 1) > 1 ? "s" : ""})</span>
+            <a href="/api/resumes/file?kind=tailored&id=${j.latest_tailored_id}" target="_blank" class="btn btn-emerald btn-sm">Open PDF ↗</a>
+          </div>
+          <div class="mono" style="font-size:11px; color:var(--text-muted); word-break:break-all;">${esc(j.latest_tailored_pdf_url || "")}</div>
+        </div>
+      `;
+    }
+
+    async function openTailorModal(jobId) {
+      const job = newJobsCache.find(x => x.id === jobId) || appliedJobsCache.find(x => x.id === jobId);
+      if (!job) return;
+      tailorState = { jobId, job, preview: null };
+      document.getElementById("trModalTitle").textContent = `Tailor Resume — ${job.company}`;
+      document.getElementById("trModalMeta").textContent = `${job.title} · ${job.location}`;
+      document.getElementById("trJdOverride").value = job.jd_text || "";
+      document.getElementById("trDiffEditor").innerHTML = `<div style="color:var(--text-muted); padding:10px 0;">Running Groq tailoring &amp; fact-lock guardrails...</div>`;
+      document.getElementById("trPreviewFrame").srcdoc = "";
+      document.getElementById("tailorResumeOverlay").classList.add("open");
+      await Promise.all([rerunTailorPreview(), refreshTailoredVersions(jobId)]);
+    }
+
+    function closeTailorModal() { document.getElementById("tailorResumeOverlay").classList.remove("open"); }
+
+    async function rerunTailorPreview() {
+      if (!tailorState) return;
+      const jd_text = document.getElementById("trJdOverride").value.trim();
+      try {
+        const prev = await api(`/api/jobs/${tailorState.jobId}/tailor-resume/preview`, {
+          method: "POST",
+          body: JSON.stringify({ jd_text }),
+        });
+        tailorState.preview = prev;
+        document.getElementById("trModelTag").textContent = prev.llm_model || "fallback";
+        document.getElementById("trPreviewFrame").srcdoc = prev.rendered_html || "";
+
+        const unbacked = prev.unbacked_flags || [];
+        const kws = (prev.matched_keywords || []).slice(0, 8).map(k => `<span class="tag tag-indigo">${esc(k)}</span>`).join("");
+        document.getElementById("trGuardrailBar").innerHTML = `
+          <span class="tag tag-emerald">✓ Fact-Locked</span>
+          ${unbacked.length ? `<span class="tag tag-rose">⚠ Unbacked Tokens: ${esc(unbacked.join(", "))}</span>` : `<span class="tag tag-emerald">✓ 0 Unbacked Skills</span>`}
+          ${prev.has_full_jd ? `<span class="tag tag-emerald">✓ Full JD Context</span>` : `<span class="tag tag-amber">Short JD Summary (paste full JD below if needed)</span>`}
+          ${kws}
+        `;
+
+        const t = prev.tailored || {};
+        const diffsHtml = (prev.diff_summary || []).map(d => `
+          <div class="diff-card">
+            <div style="font-weight:600; color:#fcd34d; margin-bottom:4px;">${esc(d.section)} · ${esc(d.item)}</div>
+            <div style="color:#fda4af; text-decoration:line-through; margin-bottom:3px;">${esc(d.before)}</div>
+            <div style="color:#6ee7b7;">${esc(d.after)}</div>
+          </div>
+        `).join("") || `<div style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">Skills reordered to match JD keywords.</div>`;
+
+        const editableExp = (t.experience || []).map((e, i) => `
+          <div class="field">
+            <label>${esc(e.company)} — ${esc(e.role)}</label>
+            <textarea data-tr-exp="${i}" rows="3">${esc((e.bullets || []).join("\n"))}</textarea>
+          </div>
+        `).join("");
+
+        document.getElementById("trDiffEditor").innerHTML = `
+          ${diffsHtml}
+          <div class="field"><label>Headline</label><input id="trHeadlineInput" value="${esc(t.headline || "")}" /></div>
+          ${editableExp}
+        `;
+      } catch (e) { toast(e.message, true); }
+    }
+
+    async function refreshTailoredVersions(jobId) {
+      try {
+        const list = await api(`/api/jobs/${jobId}/tailored-resumes`);
+        const box = document.getElementById("trSavedVersions");
+        if (!list.length) {
+          box.innerHTML = `None saved yet in <span class="mono">D:\\Resume\\Companies\\</span>.`;
+          return;
+        }
+        box.innerHTML = list.map(v => `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--border);">
+            <div style="min-width:0;">
+              <div><strong class="mono">v${v.version}</strong> · ${v.page_count || 1} page · <span class="mono">${esc(v.llm_model || "")}</span></div>
+              <div class="mono" style="font-size:10.5px; color:var(--text-muted); word-break:break-all;">${esc(v.pdf_url)}</div>
+            </div>
+            ${v.file_exists ? `<a href="/api/resumes/file?kind=tailored&id=${v.id}" target="_blank" class="btn btn-emerald btn-sm">PDF ↗</a>` : `<span class="tag tag-rose">Missing on disk</span>`}
+          </div>
+        `).join("");
+      } catch {}
+    }
+
+    async function approveAndSaveTailoredPdf() {
+      if (!tailorState || !tailorState.preview) return;
+      const btn = document.getElementById("trSaveBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Rendering 1-Page PDF...";
+      try {
+        const tailored = JSON.parse(JSON.stringify(tailorState.preview.tailored));
+        const hl = document.getElementById("trHeadlineInput");
+        if (hl) tailored.headline = hl.value.trim();
+        document.querySelectorAll("[data-tr-exp]").forEach(el => {
+          const idx = Number(el.dataset.trExp);
+          if (tailored.experience[idx]) {
+            tailored.experience[idx].bullets = el.value.split("\n").map(x => x.trim()).filter(Boolean);
+          }
+        });
+        const res = await api(`/api/jobs/${tailorState.jobId}/tailor-resume/save`, {
+          method: "POST",
+          body: JSON.stringify({
+            tailored,
+            diff_summary: tailorState.preview.diff_summary || [],
+            matched_keywords: tailorState.preview.matched_keywords || [],
+            unbacked_flags: tailorState.preview.unbacked_flags || [],
+            llm_model: tailorState.preview.llm_model || "",
+          }),
+        });
+        document.getElementById("trPageBadge").textContent = `${res.page_count} Page PDF Saved`;
+        toast(`Saved v${res.record.version} to ${res.company_folder}`);
+        await Promise.all([refreshTailoredVersions(tailorState.jobId), loadNewJobs(), loadAppliedJobs(), refreshStatsAndProfile()]);
+      } catch (e) { toast(e.message, true); }
+      finally {
+        btn.disabled = false;
+        btn.textContent = "✓ Approve & Save PDF";
+      }
+    }
+
     (async () => {
-      await refreshStatsAndProfile();
+      await Promise.all([refreshStatsAndProfile(), loadMasterResumeSummary()]);
       await loadNewJobs();
     })();
   </script>

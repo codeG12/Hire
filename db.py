@@ -97,6 +97,14 @@ def get_db_settings(config_path: str = "config.json") -> Dict[str, Any]:
             os.environ.get("HIRE_INTERVIEW_TABLE") or db_cfg.get("interview_table", "interview_experiences"),
             "interview_experiences",
         ),
+        "master_resumes_table": _validate_identifier(
+            os.environ.get("HIRE_MASTER_RESUMES_TABLE") or db_cfg.get("master_resumes_table", "master_resumes"),
+            "master_resumes",
+        ),
+        "tailored_resumes_table": _validate_identifier(
+            os.environ.get("HIRE_TAILORED_RESUMES_TABLE") or db_cfg.get("tailored_resumes_table", "tailored_resumes"),
+            "tailored_resumes",
+        ),
     }
 
 
@@ -203,6 +211,8 @@ def ensure_database_and_tables(config_path: str = "config.json") -> Dict[str, An
     jobs_tbl = sql.Identifier(db_cfg["jobs_table"])
     outreach_tbl = sql.Identifier(db_cfg["outreach_table"])
     interview_tbl = sql.Identifier(db_cfg["interview_table"])
+    master_tbl = sql.Identifier(db_cfg["master_resumes_table"])
+    tailored_tbl = sql.Identifier(db_cfg["tailored_resumes_table"])
 
     with get_cursor(config_path, dict_cursor=False) as (_, cur, _):
         # Step 2: Create job_applications
@@ -259,6 +269,7 @@ def ensure_database_and_tables(config_path: str = "config.json") -> Dict[str, An
             "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS recruiter_role TEXT DEFAULT '';",
             "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS recruiter_email TEXT DEFAULT '';",
             "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS recruiter_url TEXT DEFAULT '';",
+            "ALTER TABLE {jobs_tbl} ADD COLUMN IF NOT EXISTS jd_text TEXT DEFAULT '';",
         ):
             cur.execute(sql.SQL(alter_stmt).format(jobs_tbl=jobs_tbl))
 
@@ -325,6 +336,52 @@ def ensure_database_and_tables(config_path: str = "config.json") -> Dict[str, An
             )
         )
 
+        # Step 4b: Create master_resumes and tailored_resumes (stores local file:// URLs + diff metadata)
+        cur.execute(
+            sql.SQL(
+                """
+                CREATE TABLE IF NOT EXISTS {master_tbl} (
+                    id SERIAL PRIMARY KEY,
+                    version INTEGER NOT NULL DEFAULT 1,
+                    label TEXT DEFAULT 'Master Resume',
+                    source_filename TEXT DEFAULT '',
+                    pdf_url TEXT NOT NULL,
+                    json_url TEXT NOT NULL,
+                    page_count INTEGER DEFAULT 1,
+                    is_active BOOLEAN DEFAULT TRUE,
+                    created_at TIMESTAMPTZ DEFAULT NOW(),
+                    updated_at TIMESTAMPTZ DEFAULT NOW()
+                );
+                """
+            ).format(master_tbl=master_tbl)
+        )
+        cur.execute(
+            sql.SQL(
+                """
+                CREATE TABLE IF NOT EXISTS {tailored_tbl} (
+                    id SERIAL PRIMARY KEY,
+                    job_id INTEGER NOT NULL REFERENCES {jobs_tbl}(id) ON DELETE CASCADE,
+                    master_resume_id INTEGER REFERENCES {master_tbl}(id) ON DELETE SET NULL,
+                    version INTEGER NOT NULL DEFAULT 1,
+                    company_folder TEXT DEFAULT '',
+                    pdf_url TEXT NOT NULL,
+                    json_url TEXT DEFAULT '',
+                    matched_keywords JSONB DEFAULT '[]'::jsonb,
+                    unbacked_flags JSONB DEFAULT '[]'::jsonb,
+                    diff_summary JSONB DEFAULT '[]'::jsonb,
+                    llm_model TEXT DEFAULT '',
+                    page_count INTEGER DEFAULT 1,
+                    created_at TIMESTAMPTZ DEFAULT NOW()
+                );
+                """
+            ).format(tailored_tbl=tailored_tbl, jobs_tbl=jobs_tbl, master_tbl=master_tbl)
+        )
+        cur.execute(
+            sql.SQL("CREATE INDEX IF NOT EXISTS idx_tailored_job_id ON {tailored_tbl} (job_id);").format(
+                tailored_tbl=tailored_tbl
+            )
+        )
+
         # Step 5: Remove legacy dummy tables cleanly (migrating any non-dummy rows if present)
         cur.execute("SELECT to_regclass('public.job_applications_dummy') IS NOT NULL;")
         has_legacy_jobs = cur.fetchone()[0]
@@ -371,12 +428,14 @@ def upsert_job_postings(postings: List[Any], config_path: str = "config.json") -
                         company, title, location, work_model, date_posted, verified_yoe,
                         source, is_dream_company, match_score, tech_stack, specializations,
                         sde_competencies, extracted_requirements, match_rationale,
-                        apply_url, recruiter_name, recruiter_role, recruiter_email, recruiter_url
+                        apply_url, recruiter_name, recruiter_role, recruiter_email, recruiter_url,
+                        jd_text
                     ) VALUES (
                         %s, %s, %s, %s, %s, %s,
                         %s, %s, %s, %s::jsonb, %s::jsonb,
                         %s::jsonb, %s::jsonb, %s,
-                        %s, %s, %s, %s, %s
+                        %s, %s, %s, %s, %s,
+                        %s
                     )
                     ON CONFLICT (company, title) DO UPDATE SET
                         location = EXCLUDED.location,
@@ -396,6 +455,7 @@ def upsert_job_postings(postings: List[Any], config_path: str = "config.json") -
                         recruiter_role = COALESCE(NULLIF(EXCLUDED.recruiter_role, ''), {jobs_tbl}.recruiter_role),
                         recruiter_email = COALESCE(NULLIF(EXCLUDED.recruiter_email, ''), {jobs_tbl}.recruiter_email),
                         recruiter_url = COALESCE(NULLIF(EXCLUDED.recruiter_url, ''), {jobs_tbl}.recruiter_url),
+                        jd_text = COALESCE(NULLIF(EXCLUDED.jd_text, ''), {jobs_tbl}.jd_text),
                         updated_at = NOW();
                     """
                 ).format(jobs_tbl=jobs_tbl),
@@ -419,6 +479,7 @@ def upsert_job_postings(postings: List[Any], config_path: str = "config.json") -
                     getattr(p, "recruiter_role", "") or "",
                     getattr(p, "recruiter_email", "") or "",
                     getattr(p, "recruiter_url", "") or "",
+                    (getattr(p, "description", "") or "")[:20000],
                 ),
             )
             saved += 1
@@ -438,6 +499,7 @@ def list_jobs(
     jobs_tbl = sql.Identifier(db_cfg["jobs_table"])
     outreach_tbl = sql.Identifier(db_cfg["outreach_table"])
     interview_tbl = sql.Identifier(db_cfg["interview_table"])
+    tailored_tbl = sql.Identifier(db_cfg["tailored_resumes_table"])
 
     clauses = []
     params: List[Any] = []
@@ -483,7 +545,10 @@ def list_jobs(
         SELECT j.*,
                COALESCE(o.outreach_count, 0) AS outreach_count,
                o.latest_outreach_status,
-               COALESCE(iv.round_count, 0) AS round_count
+               COALESCE(iv.round_count, 0) AS round_count,
+               COALESCE(tr.tailored_count, 0) AS tailored_count,
+               tr.latest_tailored_id,
+               tr.latest_tailored_pdf_url
         FROM {jobs_tbl} j
         LEFT JOIN (
             SELECT job_id,
@@ -498,10 +563,25 @@ def list_jobs(
             FROM {interview_tbl}
             GROUP BY application_id
         ) iv ON iv.application_id = j.id
+        LEFT JOIN (
+            SELECT job_id,
+                   COUNT(*) AS tailored_count,
+                   (ARRAY_AGG(id ORDER BY version DESC, id DESC))[1] AS latest_tailored_id,
+                   (ARRAY_AGG(pdf_url ORDER BY version DESC, id DESC))[1] AS latest_tailored_pdf_url
+            FROM {tailored_tbl}
+            GROUP BY job_id
+        ) tr ON tr.job_id = j.id
         {where_sql}
         {order_sql}
         """
-    ).format(jobs_tbl=jobs_tbl, outreach_tbl=outreach_tbl, interview_tbl=interview_tbl, where_sql=where_sql, order_sql=order_sql)
+    ).format(
+        jobs_tbl=jobs_tbl,
+        outreach_tbl=outreach_tbl,
+        interview_tbl=interview_tbl,
+        tailored_tbl=tailored_tbl,
+        where_sql=where_sql,
+        order_sql=order_sql,
+    )
 
     with get_cursor(config_path) as (_, cur, _):
         cur.execute(query, params)
@@ -514,20 +594,24 @@ def list_jobs(
 
 
 def get_job(job_id: int, config_path: str = "config.json") -> Optional[Dict[str, Any]]:
-    """Fetches a single job record with interview round count."""
+    """Fetches a single job record with interview round and tailored resume counts."""
     db_cfg = ensure_database_and_tables(config_path)
     jobs_tbl = sql.Identifier(db_cfg["jobs_table"])
     interview_tbl = sql.Identifier(db_cfg["interview_table"])
+    tailored_tbl = sql.Identifier(db_cfg["tailored_resumes_table"])
     with get_cursor(config_path) as (_, cur, _):
         cur.execute(
             sql.SQL(
                 """
                 SELECT j.*,
-                       (SELECT COUNT(*) FROM {interview_tbl} iv WHERE iv.application_id = j.id) AS round_count
+                       (SELECT COUNT(*) FROM {interview_tbl} iv WHERE iv.application_id = j.id) AS round_count,
+                       (SELECT COUNT(*) FROM {tailored_tbl} tr WHERE tr.job_id = j.id) AS tailored_count,
+                       (SELECT id FROM {tailored_tbl} tr WHERE tr.job_id = j.id ORDER BY version DESC, id DESC LIMIT 1) AS latest_tailored_id,
+                       (SELECT pdf_url FROM {tailored_tbl} tr WHERE tr.job_id = j.id ORDER BY version DESC, id DESC LIMIT 1) AS latest_tailored_pdf_url
                 FROM {jobs_tbl} j
                 WHERE j.id = %s;
                 """
-            ).format(jobs_tbl=jobs_tbl, interview_tbl=interview_tbl),
+            ).format(jobs_tbl=jobs_tbl, interview_tbl=interview_tbl, tailored_tbl=tailored_tbl),
             (job_id,),
         )
         row = cur.fetchone()
@@ -554,14 +638,14 @@ def create_job(payload: Dict[str, Any], config_path: str = "config.json") -> Dic
                     source, is_dream_company, match_score, tech_stack, specializations,
                     sde_competencies, extracted_requirements, match_rationale,
                     apply_url, recruiter_name, recruiter_role, recruiter_email, recruiter_url,
-                    status, notes, followed_up, follow_up_notes, follow_up_source,
+                    jd_text, status, notes, followed_up, follow_up_notes, follow_up_source,
                     applied_at, last_follow_up_at
                 ) VALUES (
                     %s, %s, %s, %s, %s, %s,
                     %s, %s, %s, %s::jsonb, %s::jsonb,
                     %s::jsonb, %s::jsonb, %s,
                     %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s,
                     CASE WHEN %s THEN NOW() ELSE NULL END,
                     CASE WHEN %s THEN NOW() ELSE NULL END
                 )
@@ -572,6 +656,7 @@ def create_job(payload: Dict[str, Any], config_path: str = "config.json") -> Dic
                     recruiter_role = COALESCE(NULLIF(EXCLUDED.recruiter_role, ''), {jobs_tbl}.recruiter_role),
                     recruiter_email = COALESCE(NULLIF(EXCLUDED.recruiter_email, ''), {jobs_tbl}.recruiter_email),
                     recruiter_url = COALESCE(NULLIF(EXCLUDED.recruiter_url, ''), {jobs_tbl}.recruiter_url),
+                    jd_text = COALESCE(NULLIF(EXCLUDED.jd_text, ''), {jobs_tbl}.jd_text),
                     status = EXCLUDED.status,
                     notes = EXCLUDED.notes,
                     followed_up = EXCLUDED.followed_up,
@@ -600,6 +685,7 @@ def create_job(payload: Dict[str, Any], config_path: str = "config.json") -> Dic
                 (payload.get("recruiter_role") or "").strip(),
                 (payload.get("recruiter_email") or "").strip(),
                 (payload.get("recruiter_url") or "").strip(),
+                (payload.get("jd_text") or "").strip()[:20000],
                 status,
                 payload.get("notes", ""),
                 followed_up,
@@ -625,6 +711,7 @@ def update_job(
     recruiter_role: Optional[str] = None,
     recruiter_email: Optional[str] = None,
     recruiter_url: Optional[str] = None,
+    jd_text: Optional[str] = None,
     config_path: str = "config.json",
 ) -> Optional[Dict[str, Any]]:
     """Updates application status, comments, or follow-up tracking fields."""
@@ -675,10 +762,11 @@ def update_job(
         ("recruiter_role", recruiter_role),
         ("recruiter_email", recruiter_email),
         ("recruiter_url", recruiter_url),
+        ("jd_text", jd_text),
     ):
         if col_val is not None:
             updates.append(sql.SQL(f"{col_name} = %s"))
-            params.append(col_val.strip())
+            params.append(col_val.strip()[:20000] if col_name == "jd_text" else col_val.strip())
 
     params.append(job_id)
     query = sql.SQL("UPDATE {jobs_tbl} SET {sets} WHERE id = %s RETURNING *;").format(
@@ -1217,3 +1305,118 @@ def get_pipeline_stats(config_path: str = "config.json") -> Dict[str, Any]:
         **outreach_stats,
         **interview_stats,
     }
+
+
+# ---------------------------------------------------------------------------
+# Master & Per-Company Tailored Resume URLs (Local Filesystem Backed)
+# ---------------------------------------------------------------------------
+
+def get_active_master_resume(config_path: str = "config.json") -> Optional[Dict[str, Any]]:
+    """Returns the currently active Master Resume DB record (storing file:// URLs)."""
+    db_cfg = ensure_database_and_tables(config_path)
+    master_tbl = sql.Identifier(db_cfg["master_resumes_table"])
+    with get_cursor(config_path) as (_, cur, _):
+        cur.execute(
+            sql.SQL("SELECT * FROM {master_tbl} WHERE is_active = TRUE ORDER BY id DESC LIMIT 1;").format(
+                master_tbl=master_tbl
+            )
+        )
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+
+def save_master_resume_record(
+    label: str,
+    source_filename: str,
+    pdf_url: str,
+    json_url: str,
+    page_count: int = 1,
+    config_path: str = "config.json",
+) -> Dict[str, Any]:
+    """Marks older master rows inactive and inserts the new Master Resume file:// record."""
+    db_cfg = ensure_database_and_tables(config_path)
+    master_tbl = sql.Identifier(db_cfg["master_resumes_table"])
+    with get_cursor(config_path) as (_, cur, _):
+        cur.execute(sql.SQL("SELECT COALESCE(MAX(version), 0) AS max_v FROM {master_tbl};").format(master_tbl=master_tbl))
+        next_ver = int(cur.fetchone()["max_v"]) + 1
+        cur.execute(sql.SQL("UPDATE {master_tbl} SET is_active = FALSE WHERE is_active = TRUE;").format(master_tbl=master_tbl))
+        cur.execute(
+            sql.SQL(
+                """
+                INSERT INTO {master_tbl} (version, label, source_filename, pdf_url, json_url, page_count, is_active)
+                VALUES (%s, %s, %s, %s, %s, %s, TRUE)
+                RETURNING *;
+                """
+            ).format(master_tbl=master_tbl),
+            (next_ver, label, source_filename, pdf_url, json_url, page_count),
+        )
+        return dict(cur.fetchone())
+
+
+def save_tailored_resume_record(
+    job_id: int,
+    master_resume_id: Optional[int],
+    version: int,
+    company_folder: str,
+    pdf_url: str,
+    json_url: str,
+    matched_keywords: List[str],
+    unbacked_flags: List[str],
+    diff_summary: List[Dict[str, str]],
+    llm_model: str,
+    page_count: int,
+    config_path: str = "config.json",
+) -> Dict[str, Any]:
+    """Stores a per-Company tailored resume file:// URL + diff metadata linked to job_id."""
+    db_cfg = ensure_database_and_tables(config_path)
+    tailored_tbl = sql.Identifier(db_cfg["tailored_resumes_table"])
+    with get_cursor(config_path) as (_, cur, _):
+        cur.execute(
+            sql.SQL(
+                """
+                INSERT INTO {tailored_tbl} (
+                    job_id, master_resume_id, version, company_folder, pdf_url, json_url,
+                    matched_keywords, unbacked_flags, diff_summary, llm_model, page_count
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s)
+                RETURNING *;
+                """
+            ).format(tailored_tbl=tailored_tbl),
+            (
+                job_id,
+                master_resume_id,
+                version,
+                company_folder,
+                pdf_url,
+                json_url,
+                json.dumps(matched_keywords),
+                json.dumps(unbacked_flags),
+                json.dumps(diff_summary),
+                llm_model,
+                page_count,
+            ),
+        )
+        return dict(cur.fetchone())
+
+
+def list_tailored_resumes(job_id: int, config_path: str = "config.json") -> List[Dict[str, Any]]:
+    """Lists tailored resume PDFs for a given job_id, newest version first."""
+    db_cfg = ensure_database_and_tables(config_path)
+    tailored_tbl = sql.Identifier(db_cfg["tailored_resumes_table"])
+    with get_cursor(config_path) as (_, cur, _):
+        cur.execute(
+            sql.SQL("SELECT * FROM {tailored_tbl} WHERE job_id = %s ORDER BY version DESC, id DESC;").format(
+                tailored_tbl=tailored_tbl
+            ),
+            (job_id,),
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def get_tailored_resume(tailored_id: int, config_path: str = "config.json") -> Optional[Dict[str, Any]]:
+    """Fetches a single tailored resume row by id."""
+    db_cfg = ensure_database_and_tables(config_path)
+    tailored_tbl = sql.Identifier(db_cfg["tailored_resumes_table"])
+    with get_cursor(config_path) as (_, cur, _):
+        cur.execute(sql.SQL("SELECT * FROM {tailored_tbl} WHERE id = %s;").format(tailored_tbl=tailored_tbl), (tailored_id,))
+        row = cur.fetchone()
+        return dict(row) if row else None
